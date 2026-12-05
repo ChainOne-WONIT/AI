@@ -1,0 +1,29 @@
+opendart:
+  base_url: "https://opendart.fss.or.kr/api"
+  endpoint: "fnlttSinglAcntAll.json"
+  api_key_env: "OPENDART_API_KEY"
+
+  timeout: 30
+  max_retries: 3
+  retry_delay: 2
+  request_interval: 0.3
+
+collection:
+  start_year: 2019
+  end_year: 2025
+  reprt_code: "11011"
+
+  fs_div_priority:
+    - OFS
+    - CFS
+
+  smoke_test_size: 5
+  pilot_size: 50
+  random_seed: 42
+
+paths:
+  supplier_source: "data/raw/opendart/tables/contract_versions.csv"
+
+  raw_financials: "data/raw/financials"
+  reports: "reports"
+  logs: "logs"

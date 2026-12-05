@@ -13,7 +13,7 @@ flowchart TD
     D[OpenDART 재무데이터] --> E[Financial Integration]
     B --> F[integrated_contracts.csv - 26 columns]
     C --> G[integrated_corrections.csv - 11 columns]
-    E --> H[integrated_financials.csv - 14 columns]
+    E --> H[integrated_financials.csv - 13 columns]
     F --> I[Data Integration Validation]
     G --> I
     H --> I
@@ -184,7 +184,7 @@ flowchart TD
 
 ## 4. Integrated Financials Mapping
 
-**설계 확정:** 14개 컬럼 구성은 `target_spec.md`에 따라 유지하며, 실제 API 계정명과 확보율은 수집 과정에서 검증한다.
+**설계 확정:** 필수 재무계정 5개를 포함한 13개 컬럼 구성은 `target_spec.md`를 따르며, 실제 API 계정명과 확보율은 수집 과정에서 검증한다.
 
 - 출력 경로: `data/interim/integrated_financials.csv`
 - 데이터 단위: 기업별·사업연도별 재무제표 버전
@@ -200,12 +200,11 @@ flowchart TD
 | 6 | financial_public_date | 재무제표 공개일 |
 | 7 | revenue_krw | 손익계산서 매출액 |
 | 8 | operating_profit_krw | 손익계산서 영업이익 |
-| 9 | interest_expense_krw | 이자비용 계정 |
-| 10 | operating_cash_flow_krw | 현금흐름표 영업활동현금흐름 |
-| 11 | current_assets_krw | 재무상태표 유동자산 |
-| 12 | current_liabilities_krw | 재무상태표 유동부채 |
-| 13 | currency_code | 재무제표 통화정보 |
-| 14 | financial_data_status | 수집 및 검증 결과 |
+| 9 | operating_cash_flow_krw | 현금흐름표 영업활동현금흐름 |
+| 10 | current_assets_krw | 재무상태표 유동자산 |
+| 11 | current_liabilities_krw | 재무상태표 유동부채 |
+| 12 | currency_code | 재무제표 통화정보 |
+| 13 | financial_data_status | 수집 및 검증 결과 |
 
 수집 범위는 공급사 기업코드 약 1,900개, 2019~2025년 사업연도이다. OFS(별도재무제표)를 우선하고 미존재 시 CFS(연결재무제표)를 사용하며, OFS 일부 계정 결측을 CFS 계정으로 보충하지 않는다. 실제 API 계정명은 재무데이터 수집 과정에서 검증한다.
 
@@ -279,7 +278,7 @@ flowchart LR
 
 | No. | 검증 항목 | 완료 기준 |
 |---:|---|---|
-| 1 | 출력 컬럼 수 | Contracts 26개, Corrections 11개, Financials 14개 |
+| 1 | 출력 컬럼 수 | Contracts 26개, Corrections 11개, Financials 13개 |
 | 2 | PK 중복 | 0건 |
 | 3 | PK 결측 | 0건 |
 | 4 | 계약 통합 행 수 | 예상 65,747행 |
