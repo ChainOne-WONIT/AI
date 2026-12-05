@@ -2,7 +2,7 @@
 
 ## 1. Target Overview
 
-Chain-One AI는 계약·고객·정정 기반 Feature 10개를 이용해 차기 사업연도의 재무위험 상태를 예측한다. LightGBM 이진분류 모델의 학습 단위는 기업 × 기준연도이며, Target은 실제 연체·부도 여부가 아닌 재무위험 대리지표(Proxy Target)이다. 따라서 예측 확률을 실제 대출 부도확률(PD)로 해석하지 않는다.
+Chain-One AI는 계약·고객·정정 기반 Feature 10개를 이용해 차기 사업연도의 재무위험 상태를 예측한다. LightGBM 이진분류 모델의 학습 단위는 기업 × 기준연도이며, Target은 영업 및 유동성 위험의 대리 지표(Proxy Target)이다. 따라서 예측 확률을 실제 대출 부도확률(PD)로 해석하지 않는다.
 
 | 항목 | 확정 기준 |
 |---|---|
@@ -16,23 +16,21 @@ Chain-One AI는 계약·고객·정정 기반 Feature 10개를 이용해 차기 
 
 ## 2. Target Rules
 
-### 2.1 R1 — 이자 상환 위험
+### 2.1 R1 — 영업현금흐름 위험
 
-- `interest_risk_flag`: 이자보상배율이 1 미만이면 1.
-- 이자비용이 양수일 때 `ICR = operating_profit_krw / interest_expense_krw`.
-- `R1 = 1` if `operating_profit_krw < interest_expense_krw`; 그 외 0 (유효한 양수 이자비용 기준).
-- 이자보상배율이 정확히 1이면 0이다.
-- 실제 이자비용이 0으로 확인되면 R1=0, 이자보상배율=NULL로 처리한다. 영업손실 자체를 이자 상환 위험으로 간주하지 않는다.
-- 이자비용 미확보 또는 필요한 계정의 검증 실패 시 판정 불가(NULL). 음수 이자비용은 원천 부호 표기를 검증하고, 해결되지 않으면 NULL 처리한다.
+- `operating_cashflow_risk_flag`: t+1년 영업이익과 영업활동현금흐름(OCF)이 모두 음수인 경우 1.
+- R1 산식: `operating_profit_krw < 0 AND operating_cash_flow_krw < 0`.
+- 영업이익 또는 OCF가 실제 0이면 해당 하위 조건은 0이다. 계정이 결측이거나 검증에 실패하면 해당 하위 조건은 NULL이다.
+- AND의 세 값 논리를 적용한다. 하위 조건 하나가 확실히 거짓이면 다른 조건이 NULL이어도 R1=0이다. 둘 다 참이면 1, 나머지는 NULL이다.
 
-| 영업이익 | 이자비용 | ICR | R1 |
-|---:|---:|---:|---:|
-| 200 | 100 | 2.0 | 0 |
-| 100 | 100 | 1.0 | 0 |
-| 70 | 100 | 0.7 | 1 |
-| -50 | 100 | -0.5 | 1 |
-| -50 | 0 | NULL | 0 |
-| NULL | 100 | NULL | NULL |
+| 영업이익 | OCF | R1 |
+|---:|---:|---:|
+| 200 | -100 | 0 |
+| -50 | -100 | 1 |
+| 0 | -100 | 0 |
+| -50 | 0 | 0 |
+| NULL | 100 | 0 |
+| NULL | -100 | NULL |
 
 ### 2.2 R2 — 현금흐름 및 유동성 위험
 
@@ -51,8 +49,8 @@ Chain-One AI는 계약·고객·정정 기반 Feature 10개를 이용해 차기 
 
 ```mermaid
 flowchart TD
-    A[차기 사업연도 재무제표] --> B[R1: 이자 상환 위험]
-    A --> C[R2: OCF 적자 AND 유동비율 100% 미만]
+    A[차기 사업연도 재무제표] --> B[R1: 영업이익 음수 AND OCF 음수]
+    A --> C[R2: OCF 음수 AND 유동자산이 유동부채 미만]
     B --> D{하나 이상 1?}
     C --> D
     D -->|Yes| E[Target = 1]
@@ -77,14 +75,14 @@ Target=0은 정의한 위험 조건의 미충족을 의미하며 기업의 전�
 
 ### 계산 예시 (가상 데이터, 억원)
 
-| 기업 | 영업이익 | 이자비용 | OCF | 유동자산 | 유동부채 | R1 | R2 | Target |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|
-| A | 200 | 50 | 100 | 300 | 200 | 0 | 0 | 0 |
-| B | 30 | 50 | 100 | 300 | 200 | 1 | 0 | 1 |
-| C | 200 | 50 | -100 | 100 | 200 | 0 | 1 | 1 |
-| D | 30 | 50 | -100 | 100 | 200 | 1 | 1 | 1 |
-| E | 200 | 50 | -100 | 300 | 200 | 0 | 0 | 0 |
-| F | NULL | 50 | 100 | 300 | 200 | NULL | 0 | NULL |
+| 기업 | 영업이익 | OCF | 유동자산 | 유동부채 | R1 | R2 | Target |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| A | 200 | 100 | 300 | 200 | 0 | 0 | 0 |
+| B | -30 | -100 | 300 | 200 | 1 | 0 | 1 |
+| C | 200 | -100 | 100 | 200 | 0 | 1 | 1 |
+| D | -30 | -100 | 100 | 200 | 1 | 1 | 1 |
+| E | 200 | -100 | 300 | 200 | 0 | 0 | 0 |
+| F | NULL | -100 | 300 | 200 | NULL | 0 | NULL |
 
 ## 4. Financial Data Requirements
 
@@ -92,14 +90,13 @@ Target=0은 정의한 위험 조건의 미충족을 의미하며 기업의 전�
 |---|---|---|---|
 | 매출액 | `revenue_krw` | IS/CIS | X3 |
 | 영업이익 | `operating_profit_krw` | IS/CIS | R1 |
-| 이자비용 | `interest_expense_krw` | IS/CIS 또는 주석 | R1 |
-| 영업활동현금흐름 | `operating_cash_flow_krw` | CF | R2 |
+| 영업활동현금흐름 | `operating_cash_flow_krw` | CF | R1, R2 |
 | 유동자산 | `current_assets_krw` | BS | R2 |
 | 유동부채 | `current_liabilities_krw` | BS | R2 |
 
-금융비용 전체를 이자비용으로 대체하지 않는다. 계정 ID, 계정명, 계정 상세정보, 당기 값 및 통화를 검증한다. 영업손실 및 음수 OCF는 실제 재무 값으로 보존한다. 계정의 미존재를 0으로 간주하지 않는다. 통화와 단위를 확인하고 KRW 환산 근거가 없는 값은 KRW로 저장하지 않는다.
+계정 ID, 계정명, 계정 상세정보, 당기 값 및 통화를 검증한다. 영업손실 및 음수 OCF는 실제 재무 값으로 보존한다. 계정의 미존재를 0으로 간주하지 않는다. 통화와 단위를 확인하고 KRW 환산 근거가 없는 값은 KRW로 저장하지 않는다.
 
-통합 재무 CSV는 기존 14개 컬럼 명세를 유지한다: `corp_code`, `corp_name`, `bsns_year`, `fs_div`, `rcept_no`, `financial_public_date`, `revenue_krw`, `operating_profit_krw`, `interest_expense_krw`, `operating_cash_flow_krw`, `current_assets_krw`, `current_liabilities_krw`, `currency_code`, `financial_data_status`.
+통합 재무 CSV는 위 필수 재무계정 5개를 포함해 13개 컬럼으로 구성한다. `corp_code`, `corp_name`, `bsns_year`, `fs_div`, `rcept_no`, `financial_public_date`, `revenue_krw`, `operating_profit_krw`, `operating_cash_flow_krw`, `current_assets_krw`, `current_liabilities_krw`, `currency_code`, `financial_data_status`.
 
 ## 5. Financial Statement Policy
 
@@ -155,7 +152,7 @@ flowchart LR
 | 전체 재무데이터 | 2019~2025년 (7개 사업연도) |
 | 기업 | 공급사 기업코드만 수집 |
 
-공급사 약 1,900개를 기준으로 약 13,300개 기업·연도 조합이 예상된다. 실제 요청 수 및 확보 건수는 기업코드 고유성, 재무제표 존재 여부, OFS/CFS 요청, 재시도 및 캐시에 따라 달라진다. 고객사 재무제표 및 전체 기업 마스터 일괄 수집은 현재 범위에 포함하지 않는다.
+공급사 약 1,900개를 기준으로 약 13,300개 기업·연도 조합이 예상되며, 조합당 필수 재무 값 5개를 기준으로 이론상 66,500개다. 실제 요청 수 및 확보 건수는 기업코드 고유성, 재무제표 존재 여부, OFS/CFS 요청, 재시도 및 캐시에 따라 달라진다. 고객사 재무제표 및 전체 기업 마스터 일괄 수집은 현재 범위에 포함하지 않는다.
 
 ## 7. Missing Value Policy
 
@@ -171,7 +168,7 @@ flowchart LR
 
 ## 8. Target Output Schema
 
-파일: `data/processed/target_labels.csv` (기업 × 기준일당 1행, 16개 컬럼)
+파일: `data/processed/target_labels.csv` (기업 × 기준일당 1행, 14개 컬럼)
 
 복합 식별키: `corp_code + base_year + snapshot_date`.
 
@@ -184,15 +181,13 @@ flowchart LR
 | 5 | `target_financial_public_date` | Date | Y | 사용한 재무제표 공개일 |
 | 6 | `fs_div` | String | Y | OFS/CFS |
 | 7 | `operating_profit_krw` | Decimal | Y | 영업이익 |
-| 8 | `interest_expense_krw` | Decimal | Y | 이자비용 |
-| 9 | `interest_coverage_ratio` | Float | Y | 이자보상배율 |
-| 10 | `operating_cash_flow_krw` | Decimal | Y | 영업활동현금흐름 |
-| 11 | `current_assets_krw` | Decimal | Y | 유동자산 |
-| 12 | `current_liabilities_krw` | Decimal | Y | 유동부채 |
-| 13 | `interest_risk_flag` | Int8 | Y | R1 |
-| 14 | `liquidity_risk_flag` | Int8 | Y | R2 |
-| 15 | `target` | Int8 | Y | 최종 재무위험 여부 |
-| 16 | `target_status` | String | N | 판정 상태 |
+| 8 | `operating_cash_flow_krw` | Decimal | Y | 영업활동현금흐름 |
+| 9 | `current_assets_krw` | Decimal | Y | 유동자산 |
+| 10 | `current_liabilities_krw` | Decimal | Y | 유동부채 |
+| 11 | `operating_cashflow_risk_flag` | Int8 | Y | R1 |
+| 12 | `liquidity_risk_flag` | Int8 | Y | R2 |
+| 13 | `target` | Int8 | Y | 최종 재무위험 여부 |
+| 14 | `target_status` | String | N | 판정 상태 |
 
 유동비율은 Python에서 계산하며 별도 컬럼으로 저장하지 않는다. 재무금액의 정밀도는 실제 수집 데이터 확인 후 데이터 명세와 일치시킨다.
 
@@ -214,7 +209,7 @@ flowchart LR
 ```mermaid
 flowchart TD
     A[feature_snapshot.csv: 14 columns] --> C[1:1 JOIN]
-    B[target_labels.csv: 16 columns] --> C
+    B[target_labels.csv: 14 columns] --> C
     C --> D[Target NULL 제외]
     D --> E[training_dataset.csv: 16 columns]
 ```
@@ -228,8 +223,8 @@ JOIN Key: `corp_code + base_year + snapshot_date`. 각 데이터셋에서 복합
 | 1 | Target 자료형 | 0, 1 또는 NULL |
 | 2 | 복합 키 | 중복·결측 0건 |
 | 3 | Target 사업연도 | base_year + 1 |
-| 4 | R1 | 산식 및 이자비용 0 예외 일치 |
-| 5 | R2 | OCF 적자 AND 유동비율 기준 일치 |
+| 4 | R1 | 영업이익 < 0 AND OCF < 0 및 세 값 논리 일치 |
+| 5 | R2 | OCF < 0 AND 유동자산 < 유동부채 및 세 값 논리 일치 |
 | 6 | Target 논리 | R1 OR R2 및 세 값 논리 일치 |
 | 7 | 결측값 | 실제 0과 구분 |
 | 8 | 재무제표 | OFS/CFS 계정 혼합 없음 |
@@ -246,13 +241,13 @@ JOIN Key: `corp_code + base_year + snapshot_date`. 각 데이터셋에서 복합
 
 §1의 7개 주요 설계 결정은 확정되었으며, 관련 설계 문서(architecture, data_inventory, data_dictionary, data_mapping, feature_spec)에 동기화하였다. 다음 사항은 실제 재무데이터 수집·검증 과정에서 확인한다.
 
-- OpenDART API에서 6개 계정을 확보할 수 있는 범위 및 이자비용 주석 수집 필요성.
+- 전체 수집에서 OpenDART API의 필수 재무계정 5개 확보율과 변경된 Target의 판정 가능률 및 분포.
 - 과거 시점 재무제표 버전 및 공개일 재현 가능성, Target 정정본 선택 기준.
 - 초기 12월 결산법인 제한의 실제 적용 가능성 및 제외 규모.
 - 2019년 이전 추가 수집 필요성 및 feature_spec.md §10의 최대 경과기간 정책 검증.
 - 실제 공급사 기업 수, 계정 확보율, Target 분포 및 불균형 처리 필요성.
 
-현재 문서는 설계 명세이며 실제 재무데이터 수집 또는 라벨 생성·검증이 완료되었음을 의미하지 않는다.
+Issue #4 파일럿 실측 결과를 반영해 R1과 필수 재무계정을 변경했다. 파일럿의 판정 가능 236건 중 양성은 53건(22.46%)이었다. R2 단독 양성이 0건이므로 전체 수집 후 R2의 독립적인 기여와 조건별 분포를 재검증한다. [파일럿 실측 결과](data_inventory.md#8-수집-및-개발-단계별-산출물)
 
 ## 11. 라벨 시점 및 모집단 정책 (Issue #13~15)
 

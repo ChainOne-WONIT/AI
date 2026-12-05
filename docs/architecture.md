@@ -37,7 +37,7 @@ flowchart TD
     D --> E
     E --> F[integrated_contracts.csv · 26 columns]
     E --> G[integrated_corrections.csv · 11 columns]
-    E --> H[integrated_financials.csv · 14 columns]
+    E --> H[integrated_financials.csv · 13 columns]
     F --> I[Feature Engineering]
     G --> I
     H --> I
@@ -76,9 +76,9 @@ flowchart TD
 |---|---:|---|---|
 | `integrated_contracts.csv` | 26 | 공시 버전별 | 컬럼 설계 확정 |
 | `integrated_corrections.csv` | 11 | 정정공시별 | 컬럼 설계 확정 |
-| `integrated_financials.csv` | 14 | 기업·사업연도·재무제표 버전별 | 컬럼 설계 확정 |
+| `integrated_financials.csv` | 13 | 기업·사업연도·재무제표 버전별 | 컬럼 설계 확정 |
 | `feature_snapshot.csv` | 14 | 기업·기준일별 | 컬럼 설계 확정 |
-| `target_labels.csv` | 16 | 기업·기준일별 | 컬럼 설계 확정 |
+| `target_labels.csv` | 14 | 기업·기준일별 | 컬럼 설계 확정 |
 | `training_dataset.csv` | 16 | 기업·기준일별 | 컬럼 설계 확정 |
 
 위 산출물은 설계된 구현 목표이며 아직 생성되지 않았다. 재무데이터의 물리 자료형 및 계정 매핑은 수집 결과에 따라 검증한다. 추론 결과의 저장 형식과 파일명은 추론 파이프라인 구현 단계에서 확정한다. 계약 통합에서는 최초공시 미연결 행의 식별 정책, 정정 통합에서는 계약 총액 정정항목 선정과 행 중복 방지를 구현 시 검증한다.
@@ -221,16 +221,16 @@ Issue 번호는 계획상 번호이며 실제 GitHub 생성 번호에 맞춘다.
 
 | Phase | Issue | 작업 | 완료 조건 |
 |---|---|---|---|
-| Data | #4 | [FEAT] OpenDART 재무데이터 수집 | 350개 조합 파일럿 및 전체 수집, 실패·버전 기록 |
+| Data | #4 | [FEAT] OpenDART 재무데이터 수집 | 350개 조합 파일럿 완료, 필수 재무계정 5개 전체 수집 및 실패·버전 기록 |
 | Data | #5 | [FEAT] 계약 데이터 통합 | 26열 CSV, JOIN 검증 |
 | Data | #6 | [FEAT] 정정공시 데이터 통합 | 11열 CSV, 대표 금액 검증 |
-| Data | #7 | [FEAT] 재무데이터 통합 | 14열 CSV, 계정 및 공개일 검증 |
+| Data | #7 | [FEAT] 재무데이터 통합 | 13열 CSV, 계정 및 공개일 검증 |
 | Data | #8 | [TEST] 통합 데이터 품질 검증 | PK 중복·의도하지 않은 행 증식 0건 |
 | Feature | #9 | [FEAT] 계약 기반 Feature Engineering | X1~X3 |
 | Feature | #10 | [FEAT] 고객 기반 Feature Engineering | X4~X8 |
 | Feature | #11 | [FEAT] 정정 기반 Feature Engineering | X9~X10 |
 | Feature | #12 | [FEAT] 기업별 Feature Snapshot 생성 | 14열 및 시점 검증 |
-| Target | #13 | [FEAT] 재무위험 Target Engineering | 16열, R1/R2 세 값 논리 |
+| Target | #13 | [FEAT] 재무위험 Target Engineering | 14열, R1/R2 세 값 논리 |
 | Dataset | #14 | [FEAT] Training Dataset 생성 | 16열, 라벨 NULL 제외 |
 | Model | #15 | [FEAT] 학습 데이터 EDA 및 전처리 | 시계열 분할·라벨 공개일 검증 |
 | Model | #16 | [FEAT] LightGBM 모델 학습 | Dummy·L2 Logistic·LightGBM 비교 |

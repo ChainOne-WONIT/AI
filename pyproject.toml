@@ -9,7 +9,12 @@ readme = "README.md"
 requires-python = ">=3.11,<3.12"
 
 # 개발 과정에서 피요한 라이브러리 추가 
-dependencies = []
+dependencies = [
+    "httpx",
+    "python-dotenv",
+    "pandas",
+    "pyyaml"
+]
 
 # ==============================
 # Optional Dependencies

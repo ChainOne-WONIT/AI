@@ -81,14 +81,13 @@
 | 6 | `financial_public_date` | date | Y | 공개일 |
 | 7 | `revenue_krw` | Decimal | Y | 매출액 |
 | 8 | `operating_profit_krw` | Decimal | Y | 영업이익 |
-| 9 | `interest_expense_krw` | Decimal | Y | 이자비용 |
-| 10 | `operating_cash_flow_krw` | Decimal | Y | 영업활동현금흐름 |
-| 11 | `current_assets_krw` | Decimal | Y | 유동자산 |
-| 12 | `current_liabilities_krw` | Decimal | Y | 유동부채 |
-| 13 | `currency_code` | string | Y | 통화코드 |
-| 14 | `financial_data_status` | string | Y | 검증 상태 |
+| 9 | `operating_cash_flow_krw` | Decimal | Y | 영업활동현금흐름 |
+| 10 | `current_assets_krw` | Decimal | Y | 유동자산 |
+| 11 | `current_liabilities_krw` | Decimal | Y | 유동부채 |
+| 12 | `currency_code` | string | Y | 통화코드 |
+| 13 | `financial_data_status` | string | Y | 검증 상태 |
 
-14개 컬럼 구성은 target_spec.md에 따라 유지한다. 재무제표는 OFS를 우선하고 미존재 시 CFS를 사용하며, 서로 다른 재무제표의 계정을 혼합하지 않는다. R3(부채비율·당좌비율)는 Target에서 제외되었으므로 추가 재무계정은 수집하지 않는다. 물리 자료형 및 계정 매핑은 수집 결과에 따라 검증한다.
+필수 재무계정 5개를 포함한 13개 컬럼 구성은 target_spec.md를 따른다. 재무제표는 OFS를 우선하고 미존재 시 CFS를 사용하며, 서로 다른 재무제표의 계정을 혼합하지 않는다. R3(부채비율·당좌비율)는 Target에서 제외되었으므로 추가 재무계정은 수집하지 않는다. 물리 자료형 및 계정 매핑은 수집 결과에 따라 검증한다.
 
 ## 5. Feature Snapshot
 
@@ -115,7 +114,7 @@
 
 ## 6. Target Labels
 
-`data/processed/target_labels.csv` — 16열, 기업·기준일별 1행. 복합키 `corp_code + base_year + snapshot_date`.
+`data/processed/target_labels.csv` — 14열, 기업·기준일별 1행. 복합키 `corp_code + base_year + snapshot_date`.
 
 | No. | 컬럼 | 자료형 | NULL 허용(안) | 설명 |
 |---:|---|---|:---:|---|
@@ -126,15 +125,13 @@
 | 5 | `target_financial_public_date` | date | Y | 사용한 재무제표 공개일 |
 | 6 | `fs_div` | string | Y | OFS/CFS |
 | 7 | `operating_profit_krw` | Decimal | Y | 영업이익 |
-| 8 | `interest_expense_krw` | Decimal | Y | 이자비용 |
-| 9 | `interest_coverage_ratio` | Float64 | Y | 이자보상배율 (양수 이자비용 기준) |
-| 10 | `operating_cash_flow_krw` | Decimal | Y | 영업활동현금흐름 |
-| 11 | `current_assets_krw` | Decimal | Y | 유동자산 |
-| 12 | `current_liabilities_krw` | Decimal | Y | 유동부채 |
-| 13 | `interest_risk_flag` | Int8 | Y | R1 이자 상환 위험 |
-| 14 | `liquidity_risk_flag` | Int8 | Y | R2 유동성 위험 |
-| 15 | `target` | Int8 | Y | 재무위험 여부 0/1 또는 판정 불가(NULL) |
-| 16 | `target_status` | string | N | 라벨 판정 상태 |
+| 8 | `operating_cash_flow_krw` | Decimal | Y | 영업활동현금흐름 |
+| 9 | `current_assets_krw` | Decimal | Y | 유동자산 |
+| 10 | `current_liabilities_krw` | Decimal | Y | 유동부채 |
+| 11 | `operating_cashflow_risk_flag` | Int8 | Y | R1 영업현금흐름 위험 |
+| 12 | `liquidity_risk_flag` | Int8 | Y | R2 유동성 위험 |
+| 13 | `target` | Int8 | Y | 재무위험 여부 0/1 또는 판정 불가(NULL) |
+| 14 | `target_status` | string | N | 라벨 판정 상태 |
 
 판정 규칙과 `target_status` 값은 target_spec.md를 따른다. 유동비율은 별도 컬럼으로 저장하지 않는다.
 
@@ -180,7 +177,7 @@
 
 ## 10. 보조 검증 산출물 및 시점 제약
 
-기존 6개 핵심 CSV의 컬럼 수(26/11/14/14/16/16) 및 컬럼 순서는 유지한다. 다음 보고서는 모델 입력이 아닌 검증·재현용이며, 세부 물리 스키마는 해당 Issue 구현 시 확정한다.
+6개 핵심 CSV의 컬럼 수는 위에 명시한 순서대로 26/11/13/14/14/16이며, 각 CSV의 컬럼 순서는 해당 스키마 표를 따른다. 다음 보고서는 모델 입력이 아닌 검증·재현용이며, 세부 물리 스키마는 해당 Issue 구현 시 확정한다.
 
 | 보조 파일 (reports/) | 연결 기준 | 내용 |
 |---|---|---|
