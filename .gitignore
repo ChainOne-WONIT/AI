@@ -1,0 +1,107 @@
+
+# ==============================
+# Environment Variables
+# ==============================
+.env
+.env.*
+!.env.example
+
+# ==============================
+# Python Virtual Environment
+# ==============================
+.venv/
+venv/
+
+# ==============================
+# Python Cache & Build
+# ==============================
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# ==============================
+# IDE
+# ==============================
+.vscode/
+.idea/
+
+# ==============================
+# Jupyter Notebook
+# ==============================
+.ipynb_checkpoints/
+
+# ==============================
+# Dataset
+# ==============================
+/data/**
+!/data/**/
+!/data/**/.gitkeep
+!/data/README.md
+
+# ==============================
+# Trained Models
+# ==============================
+/models/**
+!/models/**/
+!/models/**/.gitkeep
+!/models/README.md
+
+# ==============================
+# Model Artifacts
+# ==============================
+*.pkl
+*.pickle
+*.joblib
+*.pt
+*.pth
+*.onnx
+*.safetensors
+*.cbm
+
+# ==============================
+# Logs
+# ==============================
+/logs/**
+!/logs/**/
+!/logs/**/.gitkeep
+*.log
+
+# ==============================
+# Generated Reports
+# ==============================
+/reports/**
+!/reports/**/
+!/reports/**/.gitkeep
+!/reports/README.md
+
+# ==============================
+# Testing & Lint
+# ==============================
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# ==============================
+# Temporary Files
+# ==============================
+tmp/
+temp/
+.cache/
+
+# ==============================
+# Local Database
+# ==============================
+*.db
+*.sqlite
+*.sqlite3
+
+# ==============================
+# Operating System
+# ==============================
+.DS_Store
+Thumbs.db
