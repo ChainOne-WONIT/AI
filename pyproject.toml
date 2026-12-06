@@ -13,7 +13,12 @@ dependencies = [
     "httpx",
     "python-dotenv",
     "pandas",
-    "pyyaml"
+    "pyyaml",
+    # STEP 16~20 모델링 (architecture.md §7 기술 스택, 검증 버전)
+    "lightgbm>=4.7,<5",
+    "scikit-learn>=1.9,<2",
+    "shap>=0.51,<0.52",
+    "matplotlib>=3.11,<4",
 ]
 
 # ==============================

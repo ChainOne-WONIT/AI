@@ -1,0 +1,59 @@
+# ==============================
+# STEP 16~20 LightGBM + SHAP 모델링 설정
+# architecture.md §11~§14, target_spec.md §12~§13.2
+# ==============================
+
+model:
+  version: "fin_risk_lgbm_v1.0.0"
+  feature_version: "feature_spec_v1.0"       # X1~X10 (data_dictionary 순서)
+  target_version: "target_spec_v1.0"         # R1 OR R2 재무위험 대리 Target
+  seed: 42
+  num_threads: 1                             # deterministic 재현성 우선
+  null_token: "__DART_NULL__"
+
+data:
+  split_dir: "data/processed/splits"
+  manifest: "reports/split_manifest.csv"
+  dev_fold: {fold_id: "DEV_2022", train: "val_train", validation: "validation"}
+  final_fold: {fold_id: "FINAL_2024", train: "final_train", test: "test"}
+  test_freeze_date: "2026-12-06"
+
+# STEP 16 기본 모델(LightGBM 기본값 + early stopping). 클래스 가중치 none/balanced 비교
+baseline_params:
+  learning_rate: 0.1
+  num_leaves: 31
+  max_depth: -1
+  min_child_samples: 20
+
+# STEP 17 튜닝 기본안(architecture §13): 개발 AP 최대화, 동일 fold·seed, 최대 30 trials
+tuning:
+  trials: 30
+  selection_metric: "average_precision"      # 동률: roc_auc 높은 순 → trial 번호 낮은 순
+  max_rounds: 1000
+  early_stopping_rounds: 50
+  space:
+    learning_rate: {type: "loguniform", low: 0.01, high: 0.1}
+    num_leaves: {type: "int", low: 7, high: 63}
+    max_depth: {type: "choice", values: [3, 4, 5, 6, 7, 8, -1]}
+    min_child_samples: {type: "int", low: 10, high: 100}
+    feature_fraction: {type: "uniform", low: 0.6, high: 1.0}
+    bagging_fraction: {type: "uniform", low: 0.6, high: 1.0}
+    lambda_l1: {type: "uniform", low: 0.0, high: 10.0}
+    lambda_l2: {type: "uniform", low: 0.0, high: 10.0}
+    class_weight: {type: "choice", values: ["none", "balanced"]}   # balanced = Nneg/Npos
+
+# 분석용 임계값: validation F1 최대(동률 높은 Recall → 낮은 임계값). 운영 대출 기준 아님
+threshold:
+  policy: "validation_f1_max"
+  reference: 0.5
+
+evaluation:
+  bootstrap_resamples: 1000
+  bootstrap_unit: "corp_code"
+  calibration_bins: 10
+
+output:
+  model_dir: "models"
+  report_dir: "reports"
+  modeling_dir: "reports/modeling"
+  figure_dir: "reports/modeling/figures"
