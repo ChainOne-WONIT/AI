@@ -141,12 +141,16 @@ data/
 │   ├── opendart/
 │   │   ├── tables/          # CSV 10개
 │   │   ├── mappings/        # CSV 6개
-│   │   └── quality/         # CSV 7개
+│   │   ├── quality/         # CSV 7개
+│   │   ├── company/         # 기업개황 원천 JSON (STEP 8-2, {corp_code}.json, history/)
+│   │   ├── periodic_filings/ # 정기공시 목록 원천 JSON (STEP 8-3, {corp_code}/page_{NNN}.json, history/)
+│   │   └── xbrl/            # 재무제표 원본 XBRL zip·메타 (STEP 8-4, {rcept_no}_{reprt_code}.zip/.json, history/)
 │   └── financials/          # 재무 원천 JSON
 ├── interim/
 │   ├── integrated_contracts.csv
 │   ├── integrated_corrections.csv
-│   └── integrated_financials.csv
+│   ├── integrated_financials.csv
+│   └── restored_financial_versions.csv  # 과거 재무 버전 복원 금액 (STEP 8-4, 통합 CSV와 별도)
 ├── features/
 │   └── feature_snapshot.csv
 └── processed/
@@ -212,6 +216,8 @@ Issue #5(로드맵 단계 4) 파일럿은 공급사 50개 × 7개 사업연도(3
 초기 학습 대상은 기준일까지 관측된 공급사 중 적격 기업·연도이다. 약 1,900개 × 5년 = 약 9,500행은 이론적 후보 상한이며 실제 라벨 확보율과 모집단 필터에 따라 감소한다. 고객사 전체 재무제표 수집 및 공급망 그래프는 이번 범위에 포함하지 않는다.
 
 현재 재무 원천은 수집 단계에서 OFS 우선(OFS 013일 때만 CFS)으로 선택된 기업·사업연도별 최신 보고서 1건이며 과거 버전(history)은 없다. 따라서 STEP 7은 수집 manifest 선택본만 통합하고, 과거 버전·공개일 근거가 승인된 수집으로 확보되면 버전을 보존하여 Feature/Target 시점에 공개된 버전을 선택하도록 확장한다. 초기 학습은 12월 결산법인으로 제한한다(`target_spec.md` §11).
+
+STEP 8-5~8-8 시점 검증·학습 적격성 보고서는 `reports/eligibility/`(10개 CSV, 스키마는 data_dictionary §10)에 저장한다. Feature 값·라벨·분할 CSV는 생성하지 않으며 STEP 9 이후 산출물이다.
 
 ## 9. 공시 수집 기간 확인
 

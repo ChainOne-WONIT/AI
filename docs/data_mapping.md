@@ -381,3 +381,47 @@ Chain-One-AI/
 정정 재검증의 기준은 이미 구현된 correction_integration.py이다. 원문 키(rcept_no,item_seq), before_vs_previous_status, before_vs_direct_target_status, after_vs_current_status 및 단위·이상 플래그를 보존한다. `provisional_numeric_match`를 확정 match로 간주하지 않는다. 후보 상태 13,969건 및 공시 대표 선택 4,546건(이전 보고 기준)을 독립적으로 대조한다. 실제 일치하지 않으면 원인을 보고하고 기존 판정 로직을 임의 변경하지 않는다. 후보가 선택됐더라도 과거 시점 근거와 동일 이벤트 재공시 여부는 Feature 단계에서 추가 검사한다.
 
 STEP 8에서 과거 연결/고객 식별의 증거 시점, 실제 공시 수집 범위, 결산월 및 재무 공개일 근거를 검증한다. 현재 전체기간 매핑을 날짜만 필터링하여 과거 상태로 간주하지 않는다. 근거 부족 범위는 명시적 보류 처리하고 엄격한 평가에서는 제외/NULL로 처리한다.
+
+## 13. STEP 8-2 기업개황(결산월) 수집 계약
+
+- 대상: `contract_versions.csv`의 공급사 기업코드(8자리, 1,900개). API `company.json`(요청 `corp_code`), 기업당 1회.
+- 구현: `src/chainone/collection/company_collector.py`, 실행 `pipelines/collect_company.py`(pilot은 `--corp-codes` 최대 10개, full은 `--confirm-full` 필수), 설정 `config/financials.yaml`의 `opendart.endpoints.company`, `paths.raw_company`, `company_collection`. 기존 `OpenDartClient`의 공통 요청·재시도·제한 처리를 재사용한다.
+- 원천 및 결과 스키마, 상태값은 data_dictionary §10을 따른다. 원천 응답 전체를 보존하고 API Key는 저장·출력하지 않는다.
+- 유효 캐시(요청 endpoint·corp_code 일치, 000/013 응답)가 있으면 API를 호출하지 않는다. 손상·불일치 캐시만 재조회한다. 020·429·인증 오류는 즉시 중단하며 재실행 시 캐시가 없는 기업부터 이어서 수집한다. 5xx·800·900은 재시도하고 실패 시 ERROR로 기록한다.
+- 검증: corp_code PK 중복·NULL 0, 기업 마스터 FK, 응답 corp_code 일치, 원천 JSON 해시·내용과 결과 CSV 일치, acc_mt 유효성·분포, 12월/비12월 집계, 실제 HTTP 요청 수·재시도 수·캐시 적중 수.
+- 사용 제한: acc_mt는 현재 결산월이다. 과거 사업연도별 결산월은 연도별 근거(예: 정기공시 목록의 보고서 결산기)와 교차 검증되기 전까지 UNVERIFIED이며, 12월 결산법인 적격 판정(target_spec §11·§13)에 단독으로 사용하지 않는다.
+
+## 14. STEP 8-3 정기공시 목록(공개일·정정 이력·결산월) 수집 계약
+
+- 대상: 공급사 1,900개. API `list.json`(`corp_code`, `bgn_de=20190101`, `end_de=20261207`, `pblntf_ty=A`, `pblntf_detail_ty=A001`, `last_reprt_at=N`, `page_count=100`, 전 페이지). 최초·정정 공시를 모두 보존한다.
+- 구현: `src/chainone/collection/periodic_filing_collector.py`(페이지 캐시·재개·history·원자적 저장·건수 정합 검증), `src/chainone/preprocessing/filing_link.py`(보고서명 파싱·버전 구분·재무 매칭·결산월 검증·복원 대상 선별), 실행 `pipelines/collect_periodic_filings.py`(pilot 최대 10개, full은 `--confirm-full`). 설정 `opendart.endpoints.list`, `periodic_filings`.
+- 스키마·상태값·판정 규칙은 data_dictionary §10을 따른다.
+- 사용 제한: 공시목록만으로 과거 재무 금액을 복원하지 않는다. 복원 대상 표시는 별도 승인된 버전별 금액 수집(fnlttXbrl 등) 전까지 해당 기준일에서 보유 금액을 사용할 수 없다는 뜻이다. 결산월은 사업연도별 보고 기간 근거로만 확정하며 근거 부족·충돌은 UNVERIFIED로 유지하고 현재 acc_mt를 소급하지 않는다. 기존 통합 CSV(`integrated_financials.csv`)의 `financial_public_date`는 변경하지 않으며 링크 결과는 보조 산출물로만 제공한다.
+
+## 15. STEP 8-4 과거 재무 버전 복원(XBRL) 계약
+
+- 대상: STEP 8-3 복원 대상 중 사업연도 결산월 VERIFIED·12월 행의 기준일 사용처. Feature 스냅샷(t-12-31, X3 최대 경과 2년)과 label cutoff(2022-12-31, 2024-12-31, Test 동결일 2026-12-06)는 변경하지 않는다.
+- 구현: `src/chainone/collection/xbrl_collector.py`(zip 원문·메타 캐시), `src/chainone/preprocessing/xbrl_restoration.py`(계정 추출·검증, 기준일 금액 버전 판정, 버전 CSV), 실행 `pipelines/restore_financials_xbrl.py`(pilot 최대 10건, full은 `--confirm-full`; 판정에 필요한 버전만 라운드별 수집). 설정 `opendart.endpoints.xbrl`, `xbrl_restoration`.
+- 스키마·판정 규칙은 data_dictionary §10을 따른다.
+- 사용 제한: 복원 금액은 `restored_financial_versions.csv`와 판정 보고서로만 제공하고 `integrated_financials.csv`를 수정하지 않는다. UNRESOLVED 사용처는 해당 기준일 Feature·Target에서 제외하며 최신본으로 대체하지 않는다. Feature·Target 산출 단계는 판정 결과를 기준일별로 조인해 사용한다.
+
+## 16. STEP 8-5~8-8 시점 검증 및 학습 적격성 계약
+
+- 구현: `src/chainone/features/temporal.py`(계약 버전·정정 이벤트·고객 시점 근거), `financial_asof.py`(재무 기준일 버전·Target R1/R2), `eligibility.py`(Feature 사용 가능 여부·Target 적격성·품질검증), 실행 `data_pipeline.py --stage eligibility`, 설정 `config/data.yaml`의 `eligibility`. 스키마는 data_dictionary §10.
+- 계약: 기준일까지 공개된 연결 버전 중 최신 유효 버전. 최초공시가 미공개이거나 순서 미확정·체인 단절·순번 중복이면 그룹 보류. 미래 버전은 제외 건수만 기록한다.
+- 재무: 기준일까지 공개된 최신 비철회 사업보고서 버전이 보유 버전이면 HELD, 아니면 STEP 8-4 판정(HELD/RESTORED)만 사용. UNRESOLVED는 제외하고, 결산월 미검증은 보류, 비12월은 제외, 복원 미추출 계정은 NULL 유지.
+- 분할: val_train(2020, cutoff 2022-12-31), validation(2022, 2024-12-31), final_train(2020~2022, 2024-12-31), test(2024, 동결일 2026-12-06 확정). 학습 라벨 cutoff는 평가 스냅샷 이하이고 학습 기준연도는 평가 기준연도보다 앞서야 한다.
+- 일부 Feature 결측만으로 스냅샷을 제외하지 않는다. 전 피처 UNAVAILABLE이거나 결산월이 12월로 확인되지 않은 경우만 제외한다.
+
+확정 정책(STEP 8-8 승인, 코드 `validate_policy`에서 다른 설정 거부):
+
+| No. | 정책 | 구현 |
+|---:|---|---|
+| 1 | 금액 후보 없는 정정 | 비금액 정정으로 일괄 확정하지 않고 금액 변경 미확정(`AMOUNT_CHANGE_UNDETERMINED`)으로 처리. 검증 이벤트가 없으면 X9·X10 NULL, 정정 없음(0)과 구분 |
+| 2 | 미연결 정정 | 제외 유지(`EXCLUDED_UNLINKED`), 해당 공급사 X9·X10에 `UNLINKED_CORRECTIONS_EXCLUDED` 불완전성 기록(PARTIAL 또는 NULL) |
+| 3 | 동일 전·후 금액 재공시 | 같은 계약 그룹에서 직전 버전과 해당 버전의 계약 총액이 이미 정정 후 금액과 같아 동일 사건이 확인된 경우만 `DUPLICATE_REDISCLOSURE`. 금액 쌍만 같으면 `DISTINCT_EVENT_KEPT`로 유지 |
+| 4 | 시점 근거 불확실 고객 | `POINT_IN_TIME_USABLE`만 사용. 별칭·유사명(UNDETERMINED)·사명변경·합병 후속명(FUTURE_INFO_POSSIBLE)은 차단하고 `CUSTOMER_TIME_UNCERTAIN`으로 기록 |
+| 5 | 해지 언급 정정 | 검증된 정정 후 총액 0일 때만 `CONFIRMED_BY_VERIFIED_AMOUNT`. 언급만이면 `MENTION_ONLY`이며 계약금액을 0으로 바꾸지 않음 |
+| 6 | Test 동결일 | 2026-12-06 확정 |
+
+필수 품질검증(`eligibility_checks.csv`, 전 항목 위반 0): 계약·정정·재무 미래 정보 유입, 최신 유효 버전·재무 버전 정합, 계약·정정 중복 집계, 미연결 정정 사용, 근거 없는 해지 0 금액, PK/FK, 라벨 cutoff, NULL·0 구분(Target 상태와 값, NO_EVENTS_CONFIRMED 관측 0건, 고객 불확실성의 부재 처리), 분할 시점 정합성.
