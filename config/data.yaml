@@ -104,3 +104,17 @@ features:
   quality_output: "feature_quality.csv"
   report_dir: "features"
   null_token: "__DART_NULL__"
+
+training:
+  # STEP 13~15 실행별 Target·학습 데이터(label_cutoff별 분리 저장, eligibility.target_runs 재사용)
+  output_dir: "data/processed/splits"
+  report_dir: "targets"
+  eda_dir: "eda"
+  manifest: "split_manifest.csv"
+  eda_primary_run: "final_train"   # 개발 데이터 EDA(Test 제외)
+  null_token: "__DART_NULL__"
+  splits:
+    - {run: "val_train", fold_id: "DEV_2022", split_role: "train", training_cutoff_date: "2022-12-31"}
+    - {run: "validation", fold_id: "DEV_2022", split_role: "validation", training_cutoff_date: "2022-12-31"}
+    - {run: "final_train", fold_id: "FINAL_2024", split_role: "train", training_cutoff_date: "2024-12-31"}
+    - {run: "test", fold_id: "FINAL_2024", split_role: "test", training_cutoff_date: "2024-12-31"}
