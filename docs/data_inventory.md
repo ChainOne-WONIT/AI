@@ -154,12 +154,13 @@ data/
 ├── features/
 │   └── feature_snapshot.csv
 └── processed/
-    ├── target_labels.csv
-    ├── training_dataset.csv
-    └── splits/
-        ├── train.csv
-        ├── validation.csv
-        └── test.csv
+    └── splits/              # label_cutoff 실행별 분리 저장 (target_spec §13.5, STEP 13~15)
+        ├── val_train/       # Feature 2020, label cutoff 2022-12-31 (DEV_2022 train)
+        ├── validation/      # Feature 2022, label cutoff 2024-12-31 (DEV_2022 validation)
+        ├── final_train/     # Feature 2020~2022, label cutoff 2024-12-31 (FINAL_2024 train)
+        └── test/            # Feature 2024, 동결일 2026-12-06 (FINAL_2024 test)
+            ├── target_labels.csv     # 14열
+            └── training_dataset.csv  # 16열
 ```
 
 ## 6. Data Output Inventory
@@ -170,11 +171,10 @@ data/
 | 2 | `integrated_corrections.csv` | 11 | 명세 확정 |
 | 3 | `integrated_financials.csv` | 13 | 명세 확정 |
 | 4 | `feature_snapshot.csv` | 14 | 명세 확정 |
-| 5 | `target_labels.csv` | 14 | 명세 확정 |
-| 6 | `training_dataset.csv` | 16 | 명세 확정 |
-| 7 | `train.csv` | 16 | 생성 예정 |
-| 8 | `validation.csv` | 16 | 생성 예정 |
-| 9 | `test.csv` | 16 | 생성 예정 |
+| 5 | `splits/{run}/target_labels.csv` | 14 | 실행별 생성 |
+| 6 | `splits/{run}/training_dataset.csv` | 16 | 실행별 생성 |
+
+`{run}` = `val_train`·`validation`·`final_train`·`test`. 별도의 `train.csv`·`validation.csv`·`test.csv` 및 단일 경로 `data/processed/target_labels.csv`·`training_dataset.csv`는 생성하지 않으며 분할 역할은 `reports/split_manifest.csv`로 관리한다.
 
 계약·정정 CSV는 사용자 보고 기준 생성 완료이고 나머지는 설계 산출물이다. 실제 파일의 재검증은 로드맵 STEP 8에서 수행한다. 재무데이터의 물리 자료형 및 계정 매핑은 수집 결과에 따라 검증한다.
 
@@ -220,6 +220,8 @@ Issue #5(로드맵 단계 4) 파일럿은 공급사 50개 × 7개 사업연도(3
 STEP 8-5~8-8 시점 검증·학습 적격성 보고서는 `reports/eligibility/`(10개 CSV, 스키마는 data_dictionary §10)에 저장한다. Feature 값·라벨·분할 CSV는 생성하지 않으며 STEP 9 이후 산출물이다.
 
 STEP 9~12 Feature 산출물은 `data/features/feature_snapshot.csv`(14열, data_dictionary §5)이며, 품질 보고서는 `reports/feature_quality.csv`와 `reports/features/`(5개 CSV, 스키마는 data_dictionary §10)에 저장한다. Target·학습 데이터는 생성하지 않는다.
+
+STEP 13~15 산출물은 실행별 `data/processed/splits/{run}/target_labels.csv`(14열)·`training_dataset.csv`(16열)이다. 실행 정의는 `config/data.yaml`의 `eligibility.target_runs`와 `training.splits`, 분할 정보는 `reports/split_manifest.csv`, 라벨 근거는 `reports/targets/`, 개발 데이터 EDA는 `reports/eda/`에 저장한다(스키마는 data_dictionary §10). 모델 학습 산출물은 생성하지 않는다.
 
 ## 9. 공시 수집 기간 확인
 

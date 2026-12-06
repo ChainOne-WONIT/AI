@@ -13,7 +13,7 @@ import pandas as pd
 from chainone.features.contract_features import contract_features, year_contracts
 from chainone.features.correction_features import correction_features
 from chainone.features.customer_features import customer_features, year_customers
-from chainone.features.financial_asof import INVALID_ROW_STATUSES, FinancialAsOf, label_target
+from chainone.features.financial_asof import INVALID_ROW_STATUSES, FinancialAsOf
 from chainone.features.temporal import (  # noqa: F401  (정책 상수 재노출)
     CHAIN_EXCLUDED,
     UNDETERMINED_AMOUNT,
@@ -23,6 +23,7 @@ from chainone.features.temporal import (  # noqa: F401  (정책 상수 재노출
     to_decimal,
     visibility_audit,
 )
+from chainone.targets.labeling import label_snapshot
 
 FEATURES = [
     "max_contract_ratio_3y", "contract_ratio_over_100_count", "annual_revenue_contribution",
@@ -178,25 +179,11 @@ def evaluate(contracts: pd.DataFrame, corrections_classified: pd.DataFrame,
         eligible = snapshot_frame[snapshot_frame["base_year"].isin(run["base_years"])]
 
         for snap in eligible.itertuples():
-            selection = fin.select(snap.corp_code, snap.base_year + 1, cutoff)
-            status = selection["selection_status"]
-            labels = {"operating_cashflow_risk_flag": None, "liquidity_risk_flag": None,
-                      "target": None}
-
-            if status == "FINANCIAL_NOT_FOUND":
-                target_status, reason = "FINANCIAL_NOT_FOUND", "FINANCIAL_NOT_FOUND"
-            elif status == "NOT_PUBLIC":
-                target_status, reason = "FINANCIAL_NOT_FOUND", "LABEL_NOT_PUBLIC_BY_CUTOFF"
-            elif status in {"FISCAL_MONTH_HOLD", "NON_DECEMBER"}:
-                target_status, reason = "INVALID_FINANCIAL_DATA", status
-            elif status in {"UNRESOLVED", "RESOLUTION_MISSING"}:
-                target_status, reason = "INVALID_FINANCIAL_DATA", f"VERSION_{status}"
-            elif selection["row_status"] in INVALID_ROW_STATUSES:
-                target_status, reason = "INVALID_FINANCIAL_DATA", selection["row_status"]
-            else:
-                labels = label_target(selection)
-                target_status = labels.pop("target_status")
-                reason = None if labels["target"] is not None else "INSUFFICIENT_DATA"
+            label = label_snapshot(fin, snap.corp_code, snap.base_year, cutoff)
+            status, reason = label["selection_status"], label["label_reason"]
+            target_status = label["target_status"]
+            labels = {k: label[k] for k in ("operating_cashflow_risk_flag",
+                                            "liquidity_risk_flag", "target")}
 
             if reason is None and not snap.feature_eligible:
                 reason = f"FEATURE_{snap.exclusion_reason}"
@@ -205,9 +192,9 @@ def evaluate(contracts: pd.DataFrame, corrections_classified: pd.DataFrame,
                 "run": run["name"], "corp_code": snap.corp_code, "base_year": snap.base_year,
                 "snapshot_date": snap.snapshot_date, "target_year": snap.base_year + 1,
                 "label_cutoff_date": cutoff, "selection_status": status,
-                "amount_rcept_no": selection["amount_rcept_no"],
-                "amount_public_date": selection["amount_public_date"],
-                "fs_div": selection["fs_div"], **labels, "target_status": target_status,
+                "amount_rcept_no": label["amount_rcept_no"],
+                "amount_public_date": label["amount_public_date"],
+                "fs_div": label["fs_div"], **labels, "target_status": target_status,
                 "training_eligible": reason is None, "exclusion_reason": reason,
             })
 

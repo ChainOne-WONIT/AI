@@ -5,7 +5,13 @@ from pathlib import Path
 
 import pandas as pd
 
-from chainone.features.eligibility import FEATURES, evaluate, quality_checks, summarize
+from chainone.features.eligibility import (
+    FEATURES,
+    evaluate,
+    quality_checks,
+    summarize,
+    x3_denominator,
+)
 from chainone.features.financial_asof import FinancialAsOf
 from chainone.features.snapshot import (
     build_features,
@@ -13,7 +19,15 @@ from chainone.features.snapshot import (
     feature_statistics,
     typed_snapshot,
 )
-from chainone.features.temporal import classify_buyer_time, classify_corrections
+from chainone.features.temporal import classify_buyer_time, classify_corrections, to_decimal
+from chainone.modeling.dataset import build_training_dataset, split_checks, split_manifest
+from chainone.modeling.eda import (
+    class_distribution,
+    correlations,
+    feature_target,
+    spearman_with_without,
+    subgroup_impact,
+)
 from chainone.preprocessing.contract_integration import (
     integrate_contracts,
     validate_integrated_contracts,
@@ -34,6 +48,7 @@ from chainone.preprocessing.loader import (
     load_config,
     load_csv,
 )
+from chainone.targets.labeling import build_target_labels
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -917,6 +932,146 @@ def run_features(config: dict) -> None:
         raise SystemExit("feature quality checks failed")
 
 
+def read_feature_snapshot(path: Path, null_token: str) -> pd.DataFrame:
+    """feature_snapshot.csv를 data_dictionary §5 자료형으로 재로드한다."""
+
+    frame = pd.read_csv(path, dtype=str, keep_default_na=False, na_values=[null_token, ""])
+    return typed_snapshot(frame.assign(**{f: pd.to_numeric(frame[f]) for f in FEATURES},
+                                       base_year=frame["base_year"].astype(int)))
+
+
+def x3_scope_ratio(dataset: pd.DataFrame, contracts: pd.DataFrame, fin, max_age: int,
+                   provenance: pd.DataFrame) -> pd.Series:
+    """X3 원천 계약의 공시 매출 최대값 / X3 분모(OFS 우선 재무 매출). 범위 차이 진단용."""
+
+    supplier_revenue = contracts.set_index("rcept_no")["supplier_revenue_krw"].map(to_decimal)
+    sources = provenance[provenance["feature"] == "annual_revenue_contribution"].set_index(
+        ["corp_code", "base_year"])["sources"]
+    ratios = []
+    for corp, year, value in zip(dataset["corp_code"], dataset["base_year"],
+                                 dataset["annual_revenue_contribution"], strict=True):
+        key = (corp, str(year))
+        if pd.isna(value) or key not in sources.index:
+            ratios.append(None)
+            continue
+        revenue = to_decimal(x3_denominator(fin, corp, int(year), max_age)["selection"][
+            "revenue_krw"])
+        disclosed = [v for v in supplier_revenue.reindex(sources[key].split("|")).dropna()
+                     if v is not None]
+        ratios.append(float(max(disclosed) / revenue) if disclosed and revenue else None)
+    return pd.Series(ratios, index=dataset.index, dtype="Float64")
+
+
+def run_training(config: dict) -> None:
+    """STEP 13~15: Target 라벨·학습 데이터·시계열 분할·개발 데이터 EDA(모델 학습 없음)."""
+
+    settings = config["eligibility"]
+    training = config["training"]
+    null_token = training["null_token"]
+    report_dir = Path(config["paths"]["reports"])
+    target_dir = report_dir / training["report_dir"]
+    eda_dir = report_dir / training["eda_dir"]
+    output_dir = ROOT / training["output_dir"]
+    runs = {run["name"]: run for run in settings["target_runs"]}
+    splits = training["splits"]
+
+    print("=== Target Engineering & Training Dataset ===")
+
+    snapshot_path = ROOT / config["features"]["output"]
+    snapshot = read_feature_snapshot(snapshot_path, null_token)
+    inputs = load_asof_inputs(config)
+    fin, contracts = inputs["fin"], inputs["contracts"]
+
+    outputs, joins, manifests = {}, [], []
+
+    for split in splits:
+        run = runs[split["run"]]
+        built = build_target_labels(snapshot, fin, run)
+        joined = build_training_dataset(snapshot, built["labels"])
+        outputs[run["name"]] = {**built, "dataset": joined["dataset"]}
+        joins.append({"run": run["name"], **joined["join"]})
+        manifests.append(split_manifest(built["labels"], joined["dataset"], run, split))
+
+        run_dir = output_dir / run["name"]
+        save_csv_atomic(built["labels"], run_dir / "target_labels.csv", null_token)
+        save_csv_atomic(joined["dataset"], run_dir / "training_dataset.csv", null_token)
+        save_csv_atomic(built["provenance"],
+                        target_dir / f"target_provenance_{run['name']}.csv", null_token)
+
+        # CSV roundtrip
+        reloaded = pd.read_csv(run_dir / "training_dataset.csv", dtype=str,
+                               keep_default_na=False, na_values=[null_token, ""])
+        again = typed_snapshot(reloaded.drop(columns=["target_year", "target"]).assign(
+            **{f: pd.to_numeric(reloaded[f]) for f in FEATURES},
+            base_year=reloaded["base_year"].astype(int)))
+        again.insert(4, "target_year", reloaded["target_year"].astype(int).astype("Int64"))
+        again["target"] = pd.array(reloaded["target"].astype(int).tolist(), dtype="Int8")
+        pd.testing.assert_frame_equal(joined["dataset"], again)
+
+    checks = pd.concat([
+        split_checks(outputs, snapshot, splits, runs),
+        pd.DataFrame([{"check": "csv_roundtrip", "violations": 0, "result": "PASS",
+                       "note": "training_dataset typed reload equal"}]),
+    ], ignore_index=True)
+    manifest = pd.concat(manifests, ignore_index=True)
+
+    save_csv_atomic(manifest, report_dir / training["manifest"], null_token)
+    save_csv_atomic(pd.DataFrame(joins), target_dir / "join_report.csv", null_token)
+    save_csv_atomic(checks, target_dir / "training_checks.csv", null_token)
+
+    # EDA: 개발 실행만(Test 동결). 대표 개발 데이터는 final_train(2020~2022, cutoff 2024-12-31)
+    frozen = {s["run"] for s in splits if s["split_role"] == "test"}
+    datasets = {name: out["dataset"] for name, out in outputs.items()}
+    development = datasets[training["eda_primary_run"]]
+    feature_provenance = pd.read_csv(report_dir / "features" / "feature_provenance.csv",
+                                     dtype=str, keep_default_na=False,
+                                     na_values=[null_token, ""])
+    scope = x3_scope_ratio(development, contracts, fin, int(settings["x3_max_age"]),
+                           feature_provenance)
+    x1, x3 = development["max_contract_ratio_3y"], development["annual_revenue_contribution"]
+    masks = {"x1_over_10": x1 > 10, "x3_over_10": x3 > 10,
+             "x3_scope_gap_ge5": scope >= 5,
+             "x3_over_10_and_scope_gap_ge5": (x3 > 10) & (scope >= 5),
+             "x9_x10_null": development["major_contract_correction_count"].isna(),
+             "customer_features_null": development["customer_count"].isna()}
+
+    eda = {
+        "class_distribution.csv": class_distribution(datasets, frozen),
+        "feature_profile.csv": feature_statistics(development),
+        "feature_target.csv": feature_target(development),
+        "feature_correlation.csv": correlations(development),
+        "subgroup_impact.csv": subgroup_impact(development, masks),
+        "outlier_sensitivity.csv": pd.DataFrame([
+            spearman_with_without(development, "max_contract_ratio_3y", masks["x1_over_10"]),
+            spearman_with_without(development, "annual_revenue_contribution",
+                                  masks["x3_over_10"]),
+            spearman_with_without(development, "annual_revenue_contribution",
+                                  masks["x3_scope_gap_ge5"]),
+        ]),
+    }
+    for name, frame in eda.items():
+        save_csv_atomic(frame, eda_dir / name, null_token)
+
+    failed = checks[checks["result"] == "FAIL"]
+    quality = pd.DataFrame(
+        [{"stage": "training", "metric": row.check, "value": str(row.violations)}
+         for row in checks.itertuples()]
+        + [{"stage": "training", "metric": f"{j['run']}_training_rows",
+            "value": str(j["training_rows"])} for j in joins]
+        + [{"stage": "training", "metric": "quality_checks",
+            "value": "PASS" if failed.empty else "FAIL"}])
+    save_quality_report(quality, report_dir / "integration_quality.csv")
+
+    print(pd.DataFrame(joins).to_string(index=False))
+    print(eda["class_distribution.csv"].to_string(index=False))
+    print(checks[checks["result"] == "FAIL"].to_string(index=False) if len(failed)
+          else f"Checks: {len(checks)} PASS")
+    print(f"Outputs: {output_dir} | Reports: {target_dir}, {eda_dir}")
+
+    if not failed.empty:
+        raise SystemExit("training quality checks failed")
+
+
 def main():
 
     parser = argparse.ArgumentParser()
@@ -930,6 +1085,7 @@ def main():
             "financials",
             "eligibility",
             "features",
+            "training",
         ],
     )
 
@@ -956,6 +1112,10 @@ def main():
     elif args.stage == "features":
 
         run_features(config)
+
+    elif args.stage == "training":
+
+        run_training(config)
 
 
 if __name__ == "__main__":

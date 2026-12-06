@@ -171,7 +171,9 @@ flowchart LR
 
 ## 8. Target Output Schema
 
-파일: `data/processed/target_labels.csv` (기업 × 기준일당 1행, 14개 컬럼)
+파일: `data/processed/splits/{run}/target_labels.csv` (실행별 기업 × 기준일당 1행, 14개 컬럼)
+
+`{run}`은 `val_train`, `validation`, `final_train`, `test`이며 실행마다 label_cutoff_date와 Target을 분리 저장한다(§13). 단일 경로 `data/processed/target_labels.csv`는 생성하지 않는다.
 
 복합 식별키: `corp_code + base_year + snapshot_date`.
 
@@ -257,7 +259,7 @@ Issue #5(로드맵 단계 4) 파일럿 실측 결과를 반영해 R1과 필수 �
 - 초기 모델은 12월 결산법인으로 제한한다. 결산월을 확인할 수 없거나 비12월 결산인 경우 별도 기록 후 제외한다. 결산월·회계기간 근거는 보조 보고서에 보존한다.
 - Feature 모집단은 feature_spec.md §10을 따른다. 대상 스냅샷마다 라벨 행을 생성하고, 미확보 및 판정 불가는 NULL로 기록한다.
 - 학습 또는 검증 시점별 `label_cutoff_date`를 설정한다. 해당 일자까지 공개된 차기 사업연도 재무제표 중 OFS 우선 및 동일 범위 내 최신 확인 버전을 사용한다. 이후 정정본을 소급 사용하지 않는다. 최종 Test 정답은 별도로 고정한 평가 데이터 동결일 기준으로 생성한다.
-- `reports/target_provenance.csv`에 스냅샷 키, target_year, 선택 rcept_no, fs_div, 공개일, label_cutoff_date, 제외 및 선택 근거를 보존한다. 복합키 중복을 방지하고 실행별 보고서를 분리한다.
+- `reports/targets/target_provenance_{run}.csv`에 스냅샷 키, target_year, 선택 rcept_no, fs_div, 공개일, label_cutoff_date, 제외 및 선택 근거를 보존한다. 복합키 중복을 방지하고 실행별 보고서를 분리한다.
 - 16열 training_dataset.csv 자체에는 공개일이 없으므로 시계열 분할 시 target_labels.csv 및 provenance를 키로 연결하여 학습 가능 여부를 판정한다. 모델 입력에는 해당 보조정보를 넣지 않는다.
 - 2024년 말 Test 예측의 예시: 2020~2022년 Feature에 대응하는 라벨 중 2024-12-31까지 공개된 값만 최종 학습 후보로 허용한다. 2023년 Feature의 2024년 Target은 일반적으로 2025년에 공개되므로 2024년 말 튜닝에 사용하지 않는다. 실제 공개일을 반드시 검사한다.
 - 모델 선택 및 튜닝은 이전 시점의 expanding-window 검증에서만 수행하며, 구체적인 fold 및 평가 가능성은 로드맵 단계 15에서 데이터 확보 결과로 확정한다. 검증 표본이 부족하면 성능의 불확실성을 명시하고 Test를 튜닝에 사용하지 않는다.
@@ -281,10 +283,22 @@ Issue #5(로드맵 단계 4) 파일럿 실측 결과를 반영해 R1과 필수 �
 3. 계정 유효성 검사 후 R1, R2에 세 값 논리를 적용한다. 영업이익과 OCF 음수는 실제 값으로 인정하고 유동자산/부채 음수 또는 외화/단위 미확정은 해당 조건 NULL 처리한다. OCF가 비음수로 확인되면 R1=R2=0(다른 계정 NULL 가능).
 4. 상태 우선순위: 재무제표 미확보 FINANCIAL_NOT_FOUND; 선택 불가/검증 실패로 판정 불능 INVALID_FINANCIAL_DATA; 선택 가능한 재무에서 R1/R2 결과 모두 확정 및 Target=0 CONFIRMED_NORMAL, Target=1 CONFIRMED_RISK; 하나의 조건 NULL이나 Target=1이면 PARTIAL_CONFIRMED_RISK; 나머지 INSUFFICIENT_DATA. 라벨이 확정되는 경우 오류/결측만으로 삭제하지 않으며 원인을 provenance에 기록한다.
 5. 14열 target_labels는 스냅샷마다 한 행. 실제 라벨 cutoffs가 다른 실행은 별도 경로/manifest로 저장한다. 16열 학습 CSV는 해당 실행의 적격 Feature/Target 1:1 키 JOIN 후 target NULL 및 전 피처 NULL 제외. 누락·제외 수를 연도별 보고한다.
-6. 시계열 기본 계획은 §12를 따른다. 검증 2022-12-31 예측 시 학습 라벨 cutoff=2022-12-31; Validation 정답 평가 동결일=2024-12-31. 최종 2024-12-31 모델 학습 라벨 cutoff=2024-12-31. Test 정답 동결일은 실제 확보된 시점 근거를 바탕으로 Test 평가 전 고정한다(제안 기본 2026-12-06, 실제 데이터 및 승인 확인 필요). 검증용 라벨과 최종 학습 라벨을 동일 파일에 덮어쓰지 않는다.
+6. 시계열 기본 계획은 §12를 따른다. 검증 2022-12-31 예측 시 학습 라벨 cutoff=2022-12-31; Validation 정답 평가 동결일=2024-12-31. 최종 2024-12-31 모델 학습 라벨 cutoff=2024-12-31. Test 정답 동결일은 실제 확보된 시점 근거를 바탕으로 Test 평가 전 고정한다(제안 기본 2026-12-06, 실제 데이터 및 승인 확인 필요). 검증용 라벨과 최종 학습 라벨을 동일 파일에 덮어쓰지 않는다. 저장 경로는 `data/processed/splits/{run}/`이며 실행 목록은 `reports/split_manifest.csv`에 기록한다.
 7. 2023 기준연도는 2024년 말 평가의 학습/튜닝에 사용하지 않는다. 실측 공개일·양성 수에 의해 fold 불가능하면 개발 범위에서 대안을 검토하고 Test는 그대로 격리한다. 최소 2개 클래스 미확보는 학습/평가 중단 또는 지표 미정 사유로 보고한다.
 8. 최종 모델(역사적 Test 예측 모델)과 향후 배포용 재학습 모델은 버전 및 성능 근거를 구별한다. Test 이후 배포 모델 재학습은 별도 승인·새 평가 계획이 필요하다. 데이터 확대는 기존 Test의 반복 튜닝 수단으로 사용하지 않는다.
 
 ### 13.1 학습 차단 및 증거 보존
 
 현재 원천 수집 보고는 결산월 및 버전별 공개일의 완전한 확인을 보장하지 않는다. STEP 7은 금액 통합을 수행하되 STEP 8에서 결산월·공개일 근거를 검증/보완한다. 근거 부재로 적격 표본이 부족하면 모델 학습을 강행하지 않고 차단 사유와 필요한 추가 수집 범위를 제시한다. 실제 PD, 대출 상환 여부, 연중 실시간 위험도는 이번 타깃이 아니다.
+
+### 13.2 모델링 적용 조건 (STEP 16 이후)
+
+STEP 13~15 EDA 결과를 반영한 다음 STEP의 적용 조건이다. 본 단계에서는 학습·튜닝을 수행하지 않는다.
+
+1. Feature는 X1~X10 전체를 유지한다. EDA 결과(단변량 AUC 등)만으로 Feature를 제거하지 않는다.
+2. 결측은 대체하지 않고 LightGBM 네이티브 결측 처리를 사용한다. Feature NULL과 0의 구분을 유지한다.
+3. 이상치 제거·winsorization 및 SMOTE 등 재표본화는 적용하지 않는다.
+4. 클래스 가중치는 개발 fold `DEV_2022`(val_train → validation)에서만 기본 학습과 비교한다. Test로 선택하지 않는다.
+5. 상관성이 높은 Feature(예: X4–X5, X4–X6)는 제거하지 않고 유지한다.
+6. X3 매출 범위 차이(계약 금액과 매출 범위 불일치)는 품질 진단에만 활용하며 Feature 값 보정·행 제외에 사용하지 않는다.
+7. Test(`test`, FINAL_2024, 라벨 동결일 2026-12-06)는 동결을 유지한다. 전처리·Feature 선택·하이퍼파라미터·임계값·보정 결정에 사용하지 않고 최종 평가 1회에만 사용한다.
