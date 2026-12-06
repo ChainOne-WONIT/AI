@@ -263,6 +263,9 @@ python pipelines/data_pipeline.py --stage contracts
 
 # 정정공시 통합 (계약 통합 CSV가 먼저 필요)
 python pipelines/data_pipeline.py --stage corrections
+
+# LightGBM 학습·튜닝·평가·SHAP·모델 번들 (training 단계 산출물 필요, 설정 config/model.yaml)
+python pipelines/model_pipeline.py
 ```
 
 | 단계 | 출력 |
@@ -280,9 +283,9 @@ python pipelines/data_pipeline.py --stage corrections
 학습된 모델 및 모델 관련 설정은 `models/`에 저장하며 실제 데이터와 모델 바이너리는 Git에 포함하지 않습니다.
 
 - 모델 버전별로 학습 설정, 피처 순서, 평가 지표, 데이터 버전 및 적용한 임계값을 관리합니다.
-- 모델 파일 형식과 배포 절차는 학습 파이프라인 구현 단계에서 확정합니다.
-- 직렬화된 모델은 신뢰할 수 있는 출처에서만 로드하고 배포 시 무결성을 검증합니다.
-- 아직 학습된 모델, 확정된 평가 지표 또는 공개 모델 다운로드 링크는 없습니다.
+- 모델 번들은 `models/{version}/`(LightGBM native 모델, 파라미터·Feature 스키마·임계값·메타데이터·환경 JSON, 예측 예제, 사용 가이드)에 저장합니다.
+- 직렬화된 모델은 신뢰할 수 있는 출처에서만 로드하고 `model_metadata.json`의 SHA-256으로 무결성을 검증합니다.
+- 공개 모델 다운로드 링크는 없으며 확률은 미보정 재무위험 대리 확률입니다(실제 부도확률 아님).
 
 ---
 

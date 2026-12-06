@@ -263,18 +263,21 @@ GitHub에서는 Issue와 PR이 같은 번호 체계를 공유하므로 계획 �
 
 | 저장 위치 / 예시 파일 | 목적 |
 |---|---|
-| models/lightgbm_model.txt | LightGBM native Booster 저장 모델 |
-| models/model_metadata.json | 모델 버전·학습 cutoff·데이터 버전 |
-| models/feature_schema.json | X1~X10 순서·자료형 |
-| models/thresholds.json | 검증된 위험 점수·등급 정책 |
-| models/calibrator.pkl | 확률 보정 적용 시 |
-| reports/evaluation_metrics.json | 독립 평가 지표 |
-| reports/model_comparison.csv | 기준 모델 비교 |
+| models/{version}/lightgbm_model.txt | LightGBM native Booster 저장 모델 |
+| models/{version}/model_metadata.json | 모델 버전·학습 cutoff·데이터·모델 SHA-256·seed·Git |
+| models/{version}/feature_schema.json | X1~X10 순서·자료형 |
+| models/{version}/best_params.json | 확정 파라미터·boosting iteration·탐색 설정 |
+| models/{version}/thresholds.json | 분석용 임계값·위험 점수 정의(등급 정책 null) |
+| models/{version}/environment.json, artifact_manifest.json | 실행 환경, 번들·보고서 SHA-256 |
+| models/{version}/predict_example.py, README.md | 로드·예측 예제, 인프라 전달용 사용 가이드 |
+| models/{version}/calibrator.pkl | 확률 보정 적용 시(현재 미적용) |
+| reports/evaluation_metrics.json | Train/Validation/독립 Test 평가 지표 |
+| reports/model_comparison.csv | 클래스 가중치 비교·튜닝 선택 결과 |
 | reports/test_predictions.csv | 테스트 예측 |
 | reports/shap_importance.csv | Global SHAP |
-| reports/ | 혼동행렬·ROC/PR·보정·SHAP 그림 |
+| reports/modeling/ | 튜닝 trial, 민감도, 보정표, SHAP 로컬·가산성, 검증 결과, figures/ 그림 |
 
-위 파일명은 구현 목표이며 실제 생성된 파일이 아니다. Backend에는 모델 자체나 학습 CSV를 전달하지 않고 기업별 평가 결과를 전달한다.
+실행: `python pipelines/model_pipeline.py` (설정 `config/model.yaml`, `{version}` = `model.version`). Dummy·L2 Logistic 기준선 비교는 STEP 16~20 지시에 따라 수행하지 않았으며 AP 기준선은 평가 표본 양성률로 보고한다. Backend에는 모델 자체나 학습 CSV를 전달하지 않고 기업별 평가 결과를 전달한다.
 
 ### 12.1 서비스 연동 구조
 
