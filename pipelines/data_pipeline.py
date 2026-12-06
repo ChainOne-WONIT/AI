@@ -9,6 +9,10 @@ from chainone.preprocessing.contract_integration import (
     integrate_contracts,
     validate_integrated_contracts,
 )
+from chainone.preprocessing.correction_integration import (
+    integrate_corrections,
+    validate_integrated_corrections,
+)
 from chainone.preprocessing.loader import (
     load_config,
     load_csv,
@@ -59,15 +63,26 @@ def save_quality_report(
     report_path: Path,
 ) -> None:
 
+    current_stages = (
+        quality["stage"]
+        .dropna()
+        .unique()
+        .tolist()
+    )
+
     if report_path.exists():
 
         previous = pd.read_csv(
             report_path,
             dtype="string",
+            keep_default_na=False,
+            na_values=["__DART_NULL__"],
         )
 
         previous = previous.loc[
-            previous["stage"] != "contracts"
+            ~previous["stage"].isin(
+                current_stages
+            )
         ]
 
         quality = pd.concat(
@@ -80,7 +95,6 @@ def save_quality_report(
         report_path,
         null_token="__DART_NULL__",
     )
-
 
 def run_contracts(config: dict) -> None:
 
@@ -247,6 +261,330 @@ def run_contracts(config: dict) -> None:
     print(f"Reports: {contract_report_dir}")
 
 
+def run_corrections(config: dict) -> None:
+
+    paths = config["paths"]
+    settings = config["corrections"]
+
+    print("=== Correction Integration ===")
+
+    (
+        corrections,
+        quality,
+        amount_audit,
+        receipt_quality,
+    ) = integrate_corrections(config)
+
+    output_path = (
+        Path(paths["interim"])
+        / settings["output"]
+    )
+
+    report_dir = Path(paths["reports"])
+
+    correction_report_dir = (
+        report_dir / "correction_integration"
+    )
+
+    null_token = settings["null_token"]
+
+    # 기존 계약 통합 데이터와의 연결 검증
+    contract_path = (
+        Path(paths["interim"])
+        / config["contracts"]["output"]
+    )
+
+    contracts = load_csv(
+        contract_path,
+        null_token=config["contracts"]["null_token"],
+    )
+
+    if contracts["rcept_no"].duplicated().any():
+        raise ValueError(
+            "Duplicate contract receipt number"
+        )
+
+    contract_reference = contracts[
+        [
+            "rcept_no",
+            "supplier_corp_code",
+            "original_rcept_no",
+            "previous_version_rcept_no",
+            "public_date_confirmed",
+            "public_date_status",
+            "link_status",
+        ]
+    ]
+
+    cross_check = corrections.merge(
+        contract_reference,
+        on="rcept_no",
+        how="left",
+        validate="one_to_one",
+        suffixes=("_correction", "_contract"),
+        indicator=True,
+    )
+
+    matched = cross_check.loc[
+        cross_check["_merge"] == "both"
+    ]
+
+    cross_metrics = [
+        {
+            "stage": "corrections",
+            "metric": "matched_contract_receipts",
+            "value": str(len(matched)),
+        },
+        {
+            "stage": "corrections",
+            "metric": "unmatched_contract_receipts",
+            "value": str(int(
+                cross_check["_merge"]
+                .eq("left_only")
+                .sum()
+            )),
+        },
+    ]
+
+    for column in [
+        "supplier_corp_code",
+        "original_rcept_no",
+        "previous_version_rcept_no",
+        "public_date_confirmed",
+        "public_date_status",
+        "link_status",
+    ]:
+
+        left = matched[
+            f"{column}_correction"
+        ]
+
+        right = matched[
+            f"{column}_contract"
+        ]
+
+        equal = (
+            left.eq(right).fillna(False)
+            | (left.isna() & right.isna())
+        )
+
+        mismatch = int((~equal).sum())
+
+        cross_metrics.append({
+            "stage": "corrections",
+            "metric": f"contract_cross_{column}_mismatch",
+            "value": str(mismatch),
+        })
+
+        if mismatch:
+
+            raise ValueError(
+                f"Contracts/corrections mismatch: "
+                f"{column}, {mismatch} rows"
+            )
+
+    quality = pd.concat(
+        [
+            quality,
+            pd.DataFrame(cross_metrics),
+        ],
+        ignore_index=True,
+    )
+
+    # 통합 CSV 저장
+    save_csv_atomic(
+        corrections,
+        output_path,
+        null_token,
+    )
+
+    # 저장 후 재로드 검증
+    reloaded = load_csv(
+        output_path,
+        null_token=null_token,
+    )
+
+    validate_integrated_corrections(
+        reloaded,
+        settings["expected_rows"],
+    )
+
+    pd.testing.assert_frame_equal(
+        corrections.astype("string"),
+        reloaded.astype("string"),
+    )
+
+    quality = pd.concat(
+        [
+            quality,
+            pd.DataFrame([{
+                "stage": "corrections",
+                "metric": "csv_roundtrip_validation",
+                "value": "PASS",
+            }]),
+        ],
+        ignore_index=True,
+    )
+
+    # 정정금액 후보 단위 감사 보고서
+    save_csv_atomic(
+        amount_audit,
+        report_dir / "correction_amount_audit.csv",
+        null_token,
+    )
+
+    # 정정공시 단위 금액 선정 보고서
+    save_csv_atomic(
+        receipt_quality,
+        correction_report_dir
+        / "receipt_amount_quality.csv",
+        null_token,
+    )
+
+    # 계약 통합 데이터에 대응하지 않는 공시
+    unmatched = cross_check.loc[
+        cross_check["_merge"] == "left_only",
+        ["rcept_no"],
+    ]
+
+    save_csv_atomic(
+        unmatched,
+        correction_report_dir
+        / "unmatched_contract_receipts.csv",
+        null_token,
+    )
+
+    # 컬럼별 결측 보고서
+    null_report = pd.DataFrame({
+        "column": corrections.columns,
+        "null_count": (
+            corrections.isna().sum().values
+        ),
+        "null_rate": (
+            corrections.isna().mean().values
+        ),
+        "non_null_count": (
+            corrections.notna().sum().values
+        ),
+    })
+
+    save_csv_atomic(
+        null_report,
+        correction_report_dir / "null_report.csv",
+        null_token,
+    )
+
+    # 주요 상태값 분포
+    status_rows = []
+
+    for column in [
+        "link_status",
+        "public_date_status",
+    ]:
+
+        counts = corrections[column].value_counts(
+            dropna=False
+        )
+
+        for value, count in counts.items():
+
+            status_rows.append({
+                "column": column,
+                "status": value,
+                "count": int(count),
+            })
+
+    for value, count in receipt_quality[
+        "receipt_selection_status"
+    ].value_counts(dropna=False).items():
+
+        status_rows.append({
+            "column": "receipt_selection_status",
+            "status": value,
+            "count": int(count),
+        })
+
+    save_csv_atomic(
+        pd.DataFrame(status_rows),
+        correction_report_dir
+        / "status_distribution.csv",
+        null_token,
+    )
+
+    # 현재 단계 품질 보고서
+    save_csv_atomic(
+        quality,
+        correction_report_dir
+        / "correction_quality.csv",
+        null_token,
+    )
+
+    # 통합 품질 보고서 갱신
+    save_quality_report(
+        quality,
+        report_dir / "integration_quality.csv",
+    )
+
+    print("\n=== Integration Summary ===")
+
+    print(f"Rows: {len(corrections):,}")
+    print(f"Columns: {len(corrections.columns)}")
+
+    print(
+        "Duplicate PK:",
+        corrections.duplicated("rcept_no").sum(),
+    )
+
+    print(
+        "Supplier count:",
+        corrections["supplier_corp_code"].nunique(),
+    )
+
+    print(
+        "Source amount candidates:",
+        len(amount_audit),
+    )
+
+    print(
+        "Selected amount pairs (verified):",
+        corrections[
+            "before_amount_candidate"
+        ].notna().sum(),
+    )
+
+    print(
+        "Unverified candidate receipts (audit only):",
+        int(
+            receipt_quality["unverified_candidate_count"]
+            .gt(0)
+            .sum()
+        ),
+    )
+
+    print("\n=== Receipt Selection Status ===")
+
+    print(
+        receipt_quality[
+            "receipt_selection_status"
+        ].value_counts().to_string()
+    )
+
+    print("\n=== Candidate Evaluation ===")
+
+    print(
+        amount_audit[
+            "candidate_reason"
+        ].value_counts().to_string()
+    )
+
+    print("\n=== Quality Report ===")
+    print(quality.to_string(index=False))
+
+    print("\nCSV Roundtrip Validation: PASS")
+
+    print(f"Output: {output_path}")
+    print(f"Reports: {correction_report_dir}")
+
 def main():
 
     parser = argparse.ArgumentParser()
@@ -254,7 +592,10 @@ def main():
     parser.add_argument(
         "--stage",
         required=True,
-        choices=["contracts"],
+        choices=[
+            "contracts",
+            "corrections",
+        ],
     )
 
     args = parser.parse_args()
@@ -262,7 +603,12 @@ def main():
     config = resolve_config()
 
     if args.stage == "contracts":
+
         run_contracts(config)
+
+    elif args.stage == "corrections":
+
+        run_corrections(config)
 
 
 if __name__ == "__main__":

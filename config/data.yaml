@@ -19,3 +19,17 @@ contracts:
 
   null_token: "__DART_NULL__"
   output: "integrated_contracts.csv"
+
+corrections:
+  expected_rows: 29508
+  expected_columns: 11
+
+  sources:
+    corrections: "contract_correction.csv"
+    versions: "contract_versions.csv"
+    links: "contract_correction_links.csv"
+    amount_checks: "contract_version_amount_checks.csv"
+    correction_items: "contract_correction_item.csv"
+
+  null_token: "__DART_NULL__"
+  output: "integrated_corrections.csv"

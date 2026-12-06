@@ -62,10 +62,10 @@
 | 7 | `correction_reason_raw` | string | 0 | N | `contract_correction.correction_reason_raw` | 정정 사유 원문 |
 | 8 | `previous_version_rcept_no` | string | 44910 | Y | `contract_versions.previous_version_rcept_no` | 시간순 직전 버전의 공시접수번호 |
 | 9 | `link_status` | string | 0 | N | `contract_correction_links.link_status` | contract_correction_links 기준 연결 상태. 계약 통합의 `link_status`(contract_versions 기준)와 값 일치 여부를 구현 시 검증 |
-| 10 | `before_amount_candidate` | DECIMAL(16,2) | 4872 | Y | `contract_version_amount_checks.before_amount_candidate` | 정정 전 단일 숫자 해석 후보. 단위 미확정 포함 |
-| 11 | `after_amount_candidate` | DECIMAL(16,2) | 4731 | Y | `contract_version_amount_checks.after_amount_candidate` | 정정 후 단일 숫자 해석 후보. 단위 미확정 포함 |
+| 10 | `before_amount_candidate` | DECIMAL(16,2) | 4872 | Y | `contract_version_amount_checks.before_amount_candidate` | 정정 전 계약 총액. 원화 단위와 정정 전·후 금액이 모두 검증된 후보만 저장 |
+| 11 | `after_amount_candidate` | DECIMAL(16,2) | 4731 | Y | `contract_version_amount_checks.after_amount_candidate` | 정정 후 계약 총액. `before_amount_candidate`와 같은 정정항목에서 선택 |
 
-금액 후보는 정정항목 단위 원천에서 계약 총액 항목을 선정한 후 JOIN한다. 원천 명세상 단위 미확정 후보도 포함하므로 data_mapping.md의 검증 정책을 적용하고 미확정 단위 또는 모호한 후보는 결측 처리한다. 정정률은 Feature 단계에서 계산한다. 두 금액이 유효하고 정정 전 금액이 양수일 때 계산한다. `original_rcept_no`는 contract_versions에서 가져온다. `rcept_no`는 계약 통합과 논리적으로 연결되지만 본문 제외로 대응 행이 없을 수 있다.
+금액 후보는 정정항목 단위 원천에서 계약 총액 항목을 선정한 후 JOIN한다. 원천 명세상 단위 미확정 후보도 포함하므로 data_mapping.md §3.3의 검증 정책을 적용하고, 단위 미확정·모호한 후보와 정정 전 금액을 검증할 수 없는 후보는 결측 처리한다. 원천 NULL 수는 원천 테이블 전체 기준이다(금액 2개 컬럼은 정정항목 13,969행 기준). 2026-12-06 실행 기준 출력 NULL 수는 `original_rcept_no` 8,427, `previous_version_rcept_no` 8,665, `public_date_confirmed` 30, 금액 2개 컬럼 각 24,962이다. 정정률은 Feature 단계에서 계산한다. 두 금액이 유효하고 정정 전 금액이 양수일 때 계산한다. `original_rcept_no`는 contract_versions에서 가져온다. `rcept_no`는 계약 통합과 논리적으로 연결되지만 본문 제외로 대응 행이 없을 수 있다.
 
 ## 4. Integrated Financials
 
