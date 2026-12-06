@@ -219,6 +219,8 @@ Issue #5(로드맵 단계 4) 파일럿은 공급사 50개 × 7개 사업연도(3
 
 STEP 8-5~8-8 시점 검증·학습 적격성 보고서는 `reports/eligibility/`(10개 CSV, 스키마는 data_dictionary §10)에 저장한다. Feature 값·라벨·분할 CSV는 생성하지 않으며 STEP 9 이후 산출물이다.
 
+STEP 9~12 Feature 산출물은 `data/features/feature_snapshot.csv`(14열, data_dictionary §5)이며, 품질 보고서는 `reports/feature_quality.csv`와 `reports/features/`(5개 CSV, 스키마는 data_dictionary §10)에 저장한다. Target·학습 데이터는 생성하지 않는다.
+
 ## 9. 공시 수집 기간 확인
 
 기존 수집 계획 범위는 1999-01-01~2026-11-24이다. 실제 원천 CSV의 최소·최대 공개일 및 연도별 관측 건수는 미검증 상태이며, 계획 범위가 관측 완전성을 보장하지 않는다. 로드맵 단계 5~8에서 `disclosure_list.rcept_dt` 및 `contract_versions.public_date_confirmed`의 범위와 연도별 누락을 검증한다. 2020년 스냅샷의 X7·X8에는 최소 2017년 관측 이력이 필요하며, 이전에 시작한 장기계약도 확인한다. 이력이 불충분하면 관련 피처를 NULL 또는 부분 관측으로 기록한다.

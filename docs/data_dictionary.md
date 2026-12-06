@@ -261,6 +261,19 @@
 
 `reason`은 `|`로 결합한다. 고객 불확실성(`CUSTOMER_TIME_UNCERTAIN`, `CUSTOMER_NOT_IDENTIFIABLE`)과 실제 부재(`NO_OVERLAP_CONTRACT` 또는 NO_EVENTS_CONFIRMED), 정정 불완전성(`AMOUNT_CHANGE_UNDETERMINED`, `UNLINKED_CORRECTIONS_EXCLUDED`, `CHAIN_NOT_PUBLIC_EXCLUDED`)과 정정 없음(NO_EVENTS_CONFIRMED)을 구분한다. NO_EVENTS_CONFIRMED(실제 0)는 `n_total=0`일 때만 허용한다. `integration_quality.csv`에는 stage `eligibility`로 검증 결과를 추가한다.
 
+**Feature Snapshot 품질 보고서 스키마 (STEP 9~12 구현).** `data_pipeline.py --stage features`가 STEP 8 `evaluate` 결과로 생성한다. 키는 `corp_code`, `base_year`, `snapshot_date`(스냅샷과 동일)이다.
+
+| 파일 | 단위·키 | 주요 컬럼 |
+|---|---|---|
+| `reports/feature_quality.csv` | 결산월 12월 확인 스냅샷 1행 | `buyer_count_coverage`, `buyer_amount_coverage`, `contract_ratio_coverage`, `contract_period_coverage`, `correction_amount_coverage`(Float, 분모 0이면 NULL), `coverage_status`(COMPLETE/PARTIAL/NO_EVENTS_CONFIRMED/UNAVAILABLE), `partial_features`, `null_features` |
+| `reports/features/feature_status.csv` | 스냅샷×Feature | `feature`, `value`, `status`(COMPLETE/PARTIAL/NO_EVENTS_CONFIRMED/UNAVAILABLE), `n_valid`, `n_total`, `reason` |
+| `reports/features/feature_provenance.csv` | 스냅샷×Feature(원천 있는 행) | `feature`, `sources`(`|` 결합 접수번호: 계약 선택 버전, 정정공시, X3 재무 금액 버전) |
+| `reports/features/feature_statistics.csv` | `scope`(ALL/연도)×Feature | `rows`, `valid`, `null`, `null_rate`, `zeros`, `min`, `p01`, `p05`, `p25`, `median`, `p75`, `p95`, `p99`, `max`, `mean`, `outliers_iqr`, `constant` |
+| `reports/features/feature_checks.csv` | 검증 항목 | `check`, `violations`, `result`(PASS/FAIL), `note`. 스키마·PK·범위·NULL/0·원천 공개일·중복 및 STEP 8 시점 검증(`asof_` 접두) |
+| `reports/features/snapshot_exclusions.csv` | 제외 스냅샷 | `exclusion_reason`(ALL_FEATURES_NULL 또는 결산월 상태) |
+
+값 0은 `status=NO_EVENTS_CONFIRMED` 또는 계산된 값일 때만, NULL은 `status=UNAVAILABLE`일 때만 허용한다. `reason`의 `PERIOD_OR_HELD_UNKNOWN`은 feature_spec §11.1의 계약기간 불확실성이다. `integration_quality.csv`에는 stage `features`로 결과를 추가한다.
+
 
 ## 11. 물리 직렬화 및 품질 계약
 

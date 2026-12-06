@@ -425,3 +425,11 @@ STEP 8에서 과거 연결/고객 식별의 증거 시점, 실제 공시 수집 
 | 6 | Test 동결일 | 2026-12-06 확정 |
 
 필수 품질검증(`eligibility_checks.csv`, 전 항목 위반 0): 계약·정정·재무 미래 정보 유입, 최신 유효 버전·재무 버전 정합, 계약·정정 중복 집계, 미연결 정정 사용, 근거 없는 해지 0 금액, PK/FK, 라벨 cutoff, NULL·0 구분(Target 상태와 값, NO_EVENTS_CONFIRMED 관측 0건, 고객 불확실성의 부재 처리), 분할 시점 정합성.
+
+## 17. STEP 9~12 Feature Engineering 계약
+
+- 구현: `src/chainone/features/contract_features.py`(연도별 계약 관측 프레임, X1~X3), `customer_features.py`(X4~X8), `correction_features.py`(X9~X10), `snapshot.py`(14열 스냅샷·커버리지·통계·검증), 실행 `data_pipeline.py --stage features`, 설정 `config/data.yaml`의 `features`(시점·정책은 `eligibility` 재사용).
+- 계약 버전·정정 이벤트·X3 재무 분모는 STEP 8 선택 결과(`select_contract_versions`, `select_correction_events`, `x3_denominator`)를 그대로 사용한다. 각 연도는 해당 연도말 선택으로 독립 재현한다(X7·X8).
+- 기간 배분은 일 단위 실제 일수(윤년 포함), 금액은 Decimal로 계산하고 최종 Float64·Int64로 변환한다. X3 분모는 OFS 우선 재무 매출이며 공시상 `supplier_revenue_krw`는 사용하지 않는다.
+- 모집단은 STEP 8 결산월 12월 확인 스냅샷이고 전 피처 NULL만 제외한다. 계약기간 불확실성 처리는 feature_spec §11.1을 따른다.
+- 원천 이상치는 그대로 유지한다(제거·Winsorization 없음). X1이 10을 넘는 값은 원천 공시 비율과 계약금액/공시 매출이 일치하는 실제 값이다. X3이 10을 넘는 값은 주로 공시 매출(연결 기준 등)보다 OFS 매출이 작은 범위 차이와 매출 규모가 작은 기업에서 나온다.
