@@ -217,33 +217,33 @@ Chain-One-AI/
 
 ## 10. Development Roadmap — Issue #3 이후
 
-Issue 번호는 계획상 번호이며 실제 GitHub 생성 번호에 맞춘다. 현재 Issue #3은 문서 작성 단계이다. 아래 완료 조건은 목표이며 구현 완료를 뜻하지 않는다.
+GitHub에서는 Issue와 PR이 같은 번호 체계를 공유하므로 계획 순서와 실제 Issue 번호가 다르다. 아래 `단계`는 작업 순서를 나타내는 로드맵 번호이며, 실제 번호는 `GitHub Issue` 열에 생성 시점에 기록한다. 다른 문서의 "로드맵 단계 N"은 이 표의 `단계`를 가리킨다. Issue #3(문서 작성)은 완료되었다. 아래 완료 조건은 목표이며 구현 완료를 뜻하지 않는다.
 
-| Phase | Issue | 작업 | 완료 조건 |
-|---|---|---|---|
-| Data | #4 | [FEAT] OpenDART 재무데이터 수집 | 350개 조합 파일럿 완료, 필수 재무계정 5개 전체 수집 및 실패·버전 기록 |
-| Data | #5 | [FEAT] 계약 데이터 통합 | 26열 CSV, JOIN 검증 |
-| Data | #6 | [FEAT] 정정공시 데이터 통합 | 11열 CSV, 대표 금액 검증 |
-| Data | #7 | [FEAT] 재무데이터 통합 | 13열 CSV, 계정 및 공개일 검증 |
-| Data | #8 | [TEST] 통합 데이터 품질 검증 | PK 중복·의도하지 않은 행 증식 0건 |
-| Feature | #9 | [FEAT] 계약 기반 Feature Engineering | X1~X3 |
-| Feature | #10 | [FEAT] 고객 기반 Feature Engineering | X4~X8 |
-| Feature | #11 | [FEAT] 정정 기반 Feature Engineering | X9~X10 |
-| Feature | #12 | [FEAT] 기업별 Feature Snapshot 생성 | 14열 및 시점 검증 |
-| Target | #13 | [FEAT] 재무위험 Target Engineering | 14열, R1/R2 세 값 논리 |
-| Dataset | #14 | [FEAT] Training Dataset 생성 | 16열, 라벨 NULL 제외 |
-| Model | #15 | [FEAT] 학습 데이터 EDA 및 전처리 | 시계열 분할·라벨 공개일 검증 |
-| Model | #16 | [FEAT] LightGBM 모델 학습 | Dummy·L2 Logistic·LightGBM 비교 |
-| Model | #17 | [FEAT] 모델 하이퍼파라미터 최적화 | 개발 fold 내 튜닝 |
-| Model | #18 | [FEAT] 모델 성능 평가 및 검증 | 독립 Test 평가·확률 보정 검증 |
-| XAI | #19 | [FEAT] SHAP 기반 모델 설명 구현 | Global/Local SHAP |
-| Model | #20 | [FEAT] 모델 저장 및 버전 관리 | 모델·스키마·설정 재현 |
-| Inference | #21 | [FEAT] 기업별 위험도 추론 파이프라인 구현 | CSV 입력 및 성공·실패 JSON |
-| Pipeline | #22 | [FEAT] 전체 AI 파이프라인 통합 | 단계별 재실행 가능 |
-| Testing | #23 | [TEST] AI 파이프라인 통합 테스트 | 단위·통합·시점·재현성 검증 |
-| Docs | #24 | [DOCS] AI Repository 사용 가이드 작성 | 실제 실행 방법 및 성능 한계 기록 |
+| Phase | 단계 | GitHub Issue | 작업 | 완료 조건 |
+|---|---:|---|---|---|
+| Data | 4 | #5 (완료) | [FEAT] OpenDART 재무데이터 수집 | 350개 조합 파일럿 완료, 필수 재무계정 5개 전체 수집 및 실패·버전 기록 |
+| Data | 5 | #7 (완료) | [FEAT] 계약 데이터 통합 | 26열 CSV, JOIN 검증 |
+| Data | 6 | #9 (진행 중) | [FEAT] 정정공시 데이터 통합 | 11열 CSV, 대표 금액 검증 |
+| Data | 7 | 미생성 | [FEAT] 재무데이터 통합 | 13열 CSV, 계정 및 공개일 검증 |
+| Data | 8 | 미생성 | [TEST] 통합 데이터 품질 검증 | PK 중복·의도하지 않은 행 증식 0건 |
+| Feature | 9 | 미생성 | [FEAT] 계약 기반 Feature Engineering | X1~X3 |
+| Feature | 10 | 미생성 | [FEAT] 고객 기반 Feature Engineering | X4~X8 |
+| Feature | 11 | 미생성 | [FEAT] 정정 기반 Feature Engineering | X9~X10 |
+| Feature | 12 | 미생성 | [FEAT] 기업별 Feature Snapshot 생성 | 14열 및 시점 검증 |
+| Target | 13 | 미생성 | [FEAT] 재무위험 Target Engineering | 14열, R1/R2 세 값 논리 |
+| Dataset | 14 | 미생성 | [FEAT] Training Dataset 생성 | 16열, 라벨 NULL 제외 |
+| Model | 15 | 미생성 | [FEAT] 학습 데이터 EDA 및 전처리 | 시계열 분할·라벨 공개일 검증 |
+| Model | 16 | 미생성 | [FEAT] LightGBM 모델 학습 | Dummy·L2 Logistic·LightGBM 비교 |
+| Model | 17 | 미생성 | [FEAT] 모델 하이퍼파라미터 최적화 | 개발 fold 내 튜닝 |
+| Model | 18 | 미생성 | [FEAT] 모델 성능 평가 및 검증 | 독립 Test 평가·확률 보정 검증 |
+| XAI | 19 | 미생성 | [FEAT] SHAP 기반 모델 설명 구현 | Global/Local SHAP |
+| Model | 20 | 미생성 | [FEAT] 모델 저장 및 버전 관리 | 모델·스키마·설정 재현 |
+| Inference | 21 | 미생성 | [FEAT] 기업별 위험도 추론 파이프라인 구현 | CSV 입력 및 성공·실패 JSON |
+| Pipeline | 22 | 미생성 | [FEAT] 전체 AI 파이프라인 통합 | 단계별 재실행 가능 |
+| Testing | 23 | 미생성 | [TEST] AI 파이프라인 통합 테스트 | 단위·통합·시점·재현성 검증 |
+| Docs | 24 | 미생성 | [DOCS] AI Repository 사용 가이드 작성 | 실제 실행 방법 및 성능 한계 기록 |
 
-#25~30은 API 명세, FastAPI 구현, 발주 데이터 매핑, 백엔드 배치 연동, 연동 테스트, 서버 배포 순의 후속 계획이다. 공급망 그래프는 별도 범위이다.
+로드맵 단계 25~30은 API 명세, FastAPI 구현, 발주 데이터 매핑, 백엔드 배치 연동, 연동 테스트, 서버 배포 순의 후속 계획이다. 공급망 그래프는 별도 범위이다.
 
 각 Issue는 단계 요약 → Issue 생성 → Branch 생성 → 개발 코드 작성 → 예상/실제 결과 확인 → Claude Code 검수 프롬프트 → 최종 확인 → Commit → Push → PR → Merge 순으로 수행한다. 브랜치·커밋·PR 양식 및 base 브랜치는 실제 CONTRIBUTING 규칙을 우선한다. 검수 결과와 실행 결과를 확인하기 전에는 완료 처리하지 않는다.
 

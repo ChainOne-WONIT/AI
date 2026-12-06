@@ -250,7 +250,28 @@ data/raw/opendart/
 └── quality/     # 7개 CSV
 ```
 
-재무데이터 수집, 통합, 학습 및 추론 실행 명령은 각 파이프라인 구현 및 검증 이후 추가합니다.
+### 5. 파이프라인 실행
+
+프로젝트 루트에서 실행합니다. 재무데이터 수집은 `.env`의 `OPENDART_API_KEY`가 필요하며, 수집한 응답을 `data/raw/financials/`에 캐시하므로 중단 후 다시 실행하면 이어서 수집합니다.
+
+```bash
+# 재무데이터 수집 (smoke: 5개 기업·1개 연도, pilot: 50개 기업·7개 연도, full: 전체 공급사)
+python pipelines/collect_financials.py --mode smoke
+
+# 계약 데이터 통합
+python pipelines/data_pipeline.py --stage contracts
+
+# 정정공시 통합 (계약 통합 CSV가 먼저 필요)
+python pipelines/data_pipeline.py --stage corrections
+```
+
+| 단계 | 출력 |
+|---|---|
+| 재무데이터 수집 | `data/raw/financials/{corp_code}/{bsns_year}/11011_{fs_div}.json`, `reports/financial_collection/{mode}_*.csv` |
+| 계약 데이터 통합 | `data/interim/integrated_contracts.csv`, `reports/contract_integration/*.csv`, `reports/integration_quality.csv` |
+| 정정공시 통합 | `data/interim/integrated_corrections.csv`, `reports/correction_amount_audit.csv`, `reports/correction_integration/*.csv`, `reports/integration_quality.csv` |
+
+`--refresh`는 캐시를 무시하고 전체를 다시 요청하므로 full 모드에서는 API 일일 한도에 유의합니다. 정정공시·재무 통합, 학습 및 추론 실행 명령은 각 파이프라인 구현 및 검증 이후 추가합니다.
 
 ---
 
@@ -305,8 +326,8 @@ data/raw/opendart/
 |---|---|
 | Repository 초기 설정 | 완료 |
 | 아키텍처·데이터·Feature·Target 명세 | 작성 완료, 전체 정합성 검토 예정 |
-| 재무데이터 수집 및 계정 검증 | Issue #4 파일럿 완료, 전체 수집 후 재검증 예정 ([실측 결과](docs/data_inventory.md#8-수집-및-개발-단계별-산출물)) |
-| 데이터 통합 및 품질검증 | 예정 |
+| 재무데이터 수집 및 계정 검증 | Issue #5 완료: 전체 13,300개 조합 수집(재무제표 확보 9,618건). 계정 매핑 보완 및 Target 분포는 재무 통합 단계에서 재검증 ([파일럿 결과](docs/data_inventory.md#8-수집-및-개발-단계별-산출물)) |
+| 데이터 통합 및 품질검증 | 계약 데이터 통합 완료(Issue #7, 65,747행 × 26열). 정정공시 통합 구현(Issue #9, 29,508행 × 11열, 검증된 정정금액 4,546건). 재무 통합 및 품질검증 예정 |
 | Feature·Target 및 학습 데이터 생성 | 예정 |
 | LightGBM 학습·평가 및 SHAP 분석 | 예정 |
 | CSV 기반 추론 파이프라인 | 예정 |
