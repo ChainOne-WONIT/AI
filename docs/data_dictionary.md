@@ -117,7 +117,7 @@
 
 ## 6. Target Labels
 
-`data/processed/target_labels.csv` — 14열, 기업·기준일별 1행. 복합키 `corp_code + base_year + snapshot_date`.
+`data/processed/splits/{run}/target_labels.csv` — 14열, 실행(label_cutoff)별로 기업·기준일당 1행. 복합키 `corp_code + base_year + snapshot_date`. 같은 키라도 실행별 cutoff에 따라 재무 버전·라벨이 다를 수 있어 파일을 분리한다(target_spec §13.5).
 
 | No. | 컬럼 | 자료형 | NULL 허용(계약) | 설명 |
 |---:|---|---|:---:|---|
@@ -140,7 +140,7 @@
 
 ## 7. Training Dataset
 
-`data/processed/training_dataset.csv` — 16열. 식별정보 5개, Feature 10개, Target 1개.
+`data/processed/splits/{run}/training_dataset.csv` — 16열. 식별정보 5개, Feature 10개, Target 1개. 같은 실행의 Feature Snapshot과 Target Labels를 1:1로 결합하고 Target NULL만 제외한다.
 
 | No. | 컬럼 | 자료형 | NULL 허용(계약) | 설명 |
 |---:|---|---|:---:|---|
@@ -273,6 +273,22 @@
 | `reports/features/snapshot_exclusions.csv` | 제외 스냅샷 | `exclusion_reason`(ALL_FEATURES_NULL 또는 결산월 상태) |
 
 값 0은 `status=NO_EVENTS_CONFIRMED` 또는 계산된 값일 때만, NULL은 `status=UNAVAILABLE`일 때만 허용한다. `reason`의 `PERIOD_OR_HELD_UNKNOWN`은 feature_spec §11.1의 계약기간 불확실성이다. `integration_quality.csv`에는 stage `features`로 결과를 추가한다.
+
+**Target·학습 데이터·분할·EDA 보고서 스키마 (STEP 13~15 구현).** `data_pipeline.py --stage training`이 Feature Snapshot과 STEP 8 재무 as-of 선택(`FinancialAsOf`)으로 생성한다. 실행(`run`)은 val_train, validation, final_train, test이다.
+
+| 파일 | 단위·키 | 주요 컬럼 |
+|---|---|---|
+| `reports/targets/target_provenance_{run}.csv` | 실행×스냅샷, PK (`corp_code`, `base_year`, `snapshot_date`) | `run`, `target_year`, `rcept_no`(금액 버전), `fs_div`, `public_date`, `first_public_date`, `label_cutoff_date`, `selection_status`(HELD/RESTORED/UNRESOLVED/NOT_PUBLIC/FISCAL_MONTH_HOLD/NON_DECEMBER/FINANCIAL_NOT_FOUND/RESOLUTION_MISSING), `row_status`, `target_status`, `selection_reason`(LABELLED_{선택상태} 또는 제외 사유) |
+| `reports/split_manifest.csv` | 실행×스냅샷 | 스냅샷 키, `run`, `fold_id`(DEV_2022/FINAL_2024), `split_role`(train/validation/test), `training_cutoff_date`, `label_cutoff_date`, `eligibility_reason`(TRAINING_ELIGIBLE 또는 TARGET_{target_status}) |
+| `reports/targets/join_report.csv` | 실행 | `snapshot_rows`, `label_rows`, `matched`, `snapshot_only`, `label_only`, `target_null_excluded`, `all_features_null_excluded`, `training_rows` |
+| `reports/targets/training_checks.csv` | 검증 항목 | `check`, `violations`, `result`, `note`. 라벨 PK·target_year·세 값 논리·상태 일치·cutoff·단일 cutoff·스키마·Target NULL·실행 간 라벨 혼합·Feature 보존·분할 순서·키 중복·Test 격리 |
+| `reports/eda/class_distribution.csv` | 실행×범위(ALL/연도) | `rows`, `two_classes`, `positives`, `negatives`, `positive_rate`(Test는 건수·클래스 존재만) |
+| `reports/eda/feature_profile.csv` | 범위×Feature | feature_statistics와 같은 형식(final_train) |
+| `reports/eda/feature_target.csv` | Feature | `null_rate`, `zero_count`, 결측·관측·0별 양성률, 클래스별 중앙값, `auc_present`, `spearman_target`, 사분위 양성률 |
+| `reports/eda/feature_correlation.csv` | Feature 쌍 | `pair_rows`, `spearman`(쌍별 완전 관측, 최소 30행) |
+| `reports/eda/subgroup_impact.csv`, `outlier_sensitivity.csv` | 하위집단 | X1·X3 이상치, X3 공시/재무 매출 범위 차이(≥5배), X9·X10 및 고객 Feature 결측 하위집단의 규모·양성률·상관 변화(제거하지 않음) |
+
+모델 입력은 X1~X10만 사용하며 식별정보·`target_year`·재무계정·위험 플래그·공개일·라벨 상태는 학습 CSV 또는 모델 입력에 넣지 않는다. EDA는 개발 실행만 사용하고 Test는 무결성 검증에만 사용한다. `integration_quality.csv`에는 stage `training`으로 결과를 추가한다.
 
 
 ## 11. 물리 직렬화 및 품질 계약

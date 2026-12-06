@@ -433,3 +433,11 @@ STEP 8에서 과거 연결/고객 식별의 증거 시점, 실제 공시 수집 
 - 기간 배분은 일 단위 실제 일수(윤년 포함), 금액은 Decimal로 계산하고 최종 Float64·Int64로 변환한다. X3 분모는 OFS 우선 재무 매출이며 공시상 `supplier_revenue_krw`는 사용하지 않는다.
 - 모집단은 STEP 8 결산월 12월 확인 스냅샷이고 전 피처 NULL만 제외한다. 계약기간 불확실성 처리는 feature_spec §11.1을 따른다.
 - 원천 이상치는 그대로 유지한다(제거·Winsorization 없음). X1이 10을 넘는 값은 원천 공시 비율과 계약금액/공시 매출이 일치하는 실제 값이다. X3이 10을 넘는 값은 주로 공시 매출(연결 기준 등)보다 OFS 매출이 작은 범위 차이와 매출 규모가 작은 기업에서 나온다.
+
+## 18. STEP 13~15 Target·학습 데이터·시계열 분할 계약
+
+- 구현: `src/chainone/targets/labeling.py`(라벨·provenance, STEP 8 `evaluate`도 같은 함수 사용), `src/chainone/modeling/dataset.py`(1:1 결합·split manifest·분할 검증), `src/chainone/modeling/eda.py`(개발 데이터 EDA), 실행 `data_pipeline.py --stage training`, 설정 `config/data.yaml`의 `training`(실행·cutoff는 `eligibility.target_runs` 재사용).
+- Target: `target_year=base_year+1` 재무를 label_cutoff_date까지 공개된 금액 버전(HELD/RESTORED)으로 판정한다. UNRESOLVED·결산월 미검증·비12월·행 검증 실패는 INVALID_FINANCIAL_DATA, 미공개·미확보는 FINANCIAL_NOT_FOUND로 NULL 유지한다. 계정 4개는 판정에 사용한 경우에만 기록한다.
+- 결합: 같은 실행의 Feature Snapshot과 라벨을 키 1:1로 결합한다(`validate=one_to_one`). Target NULL과 전 피처 NULL만 제외하고 Feature NULL·0은 보존한다.
+- 분할: DEV_2022(val_train 2020 @2022-12-31 → validation 2022 @2024-12-31), FINAL_2024(final_train 2020~2022 @2024-12-31 → test 2024 @2026-12-06). 2023 기준연도는 사용하지 않는다. 학습 라벨 공개일·cutoff는 평가 스냅샷 이하, 학습 기준연도는 평가 기준연도 미만, 학습·평가 키 중복 0, Test 키 격리를 검증한다.
+- EDA는 final_train(개발 데이터)과 개발 실행 클래스 분포만 사용한다. 재표본화·클래스 가중치·Feature 제거·결측 대체·이상치 처리·모델 학습은 적용하지 않는다.

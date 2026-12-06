@@ -135,8 +135,8 @@ flowchart LR
 | `integrated_corrections.csv` | 11 | `data/interim/` | 정정공시 |
 | `integrated_financials.csv` | 13 | `data/interim/` | 기업·사업연도·재무제표 버전 |
 | `feature_snapshot.csv` | 14 | `data/features/` | 기업·기준일 |
-| `target_labels.csv` | 14 | `data/processed/` | 기업·기준일 |
-| `training_dataset.csv` | 16 | `data/processed/` | 기업·기준일 |
+| `target_labels.csv` | 14 | `data/processed/splits/{run}/` | 실행·기업·기준일 |
+| `training_dataset.csv` | 16 | `data/processed/splits/{run}/` | 실행·기업·기준일 |
 
 위 파일들은 설계된 산출물이며 실제 생성 및 품질검증은 이후 수행합니다. 재무데이터의 물리 자료형 및 계정 매핑은 수집 결과에 따라 검증합니다.
 

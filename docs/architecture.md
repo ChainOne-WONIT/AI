@@ -68,8 +68,8 @@ flowchart TD
 | Raw Data | `data/raw/` | AI 가공 이전 입력 데이터 |
 | Integrated Data | `data/interim/` | JOIN 및 통합 완료 데이터 |
 | Feature Data | `data/features/` | 기업별·기준일별 피처 |
-| Target / Training Data | `data/processed/` | 재무위험 라벨 및 학습 데이터 |
-| Split Data | `data/processed/splits/` | 학습·검증·테스트 데이터 |
+| Target / Training Data | `data/processed/splits/{run}/` | 실행(label_cutoff)별 재무위험 라벨 및 학습 데이터 |
+| Split Manifest | `reports/split_manifest.csv` | 실행별 fold·학습·검증·테스트 역할 |
 | Model Artifacts | `models/` | 학습된 모델 및 설정 |
 | Reports | `reports/` | 품질검증·평가·SHAP 결과 |
 
