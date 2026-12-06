@@ -1,5 +1,8 @@
 # Data Dictionary
 
+> 설계 기준선 v1.0 | 2026-12-07 | 구현 목표 및 검증 계약. 실측 완료 여부는 실행 보고서로 관리한다. 미확정 외부 의존성과 검증 실패는 차단 조건으로 취급한다. 산식·핵심 스키마는 원본 유지; 새 운영 기본안/enum은 사용자 승인 후 고정한다. 상세 실행 계약이 기존의 일반 설명보다 우선하며 API wire 규격(docs/api)은 AI 모델링 개발 완료 후 작성하며, 작성 전까지 API 관련 서술은 논리 계약이다.
+
+
 ## 1. Data Type Convention
 
 자체 local data preprocessing의 `quality/data_dictionary.csv` (204행, 14열)를 기준으로 원천 자료형과 결측 건수를 대조하였다. 아래 원천 결측 수는 통합 결과가 아니다. 출력 제약은 구현 시 검증하며, 위반 행은 별도 기록한다. 재무·Feature·Target 스키마는 `feature_spec.md`·`target_spec.md`의 설계를 따르며, 재무데이터의 물리 자료형 및 계정 매핑은 수집 결과에 따라 검증한다.
@@ -71,7 +74,7 @@
 
 `data/interim/integrated_financials.csv` — 기업·사업연도·재무제표 버전별 1행. 복합키: `corp_code`, `bsns_year`, `fs_div`, `rcept_no`.
 
-| No. | 컬럼 | 자료형 | NULL 허용(안) | 설명 |
+| No. | 컬럼 | 자료형 | NULL 허용(계약) | 설명 |
 |---:|---|---|:---:|---|
 | 1 | `corp_code` | string | N | 기업코드 |
 | 2 | `corp_name` | string | Y | 기업명 |
@@ -85,7 +88,7 @@
 | 10 | `current_assets_krw` | Decimal | Y | 유동자산 |
 | 11 | `current_liabilities_krw` | Decimal | Y | 유동부채 |
 | 12 | `currency_code` | string | Y | 통화코드 |
-| 13 | `financial_data_status` | string | Y | 검증 상태 |
+| 13 | `financial_data_status` | string | N | 행 단위 검증 상태(§11 제안 enum) |
 
 필수 재무계정 5개를 포함한 13개 컬럼 구성은 target_spec.md를 따른다. 재무제표는 OFS를 우선하고 미존재 시 CFS를 사용하며, 서로 다른 재무제표의 계정을 혼합하지 않는다. R3(부채비율·당좌비율)는 Target에서 제외되었으므로 추가 재무계정은 수집하지 않는다. 물리 자료형 및 계정 매핑은 수집 결과에 따라 검증한다.
 
@@ -93,7 +96,7 @@
 
 `data/features/feature_snapshot.csv` — 14열, 기업·기준일별 1행. 복합키 `corp_code + base_year + snapshot_date`.
 
-| No. | 컬럼 | 자료형 | NULL 허용(안) | 설명 |
+| No. | 컬럼 | 자료형 | NULL 허용(계약) | 설명 |
 |---:|---|---|:---:|---|
 | 1 | `corp_code` | string | N | 기업코드 |
 | 2 | `corp_name` | string | Y | 기업명 |
@@ -116,7 +119,7 @@
 
 `data/processed/target_labels.csv` — 14열, 기업·기준일별 1행. 복합키 `corp_code + base_year + snapshot_date`.
 
-| No. | 컬럼 | 자료형 | NULL 허용(안) | 설명 |
+| No. | 컬럼 | 자료형 | NULL 허용(계약) | 설명 |
 |---:|---|---|:---:|---|
 | 1 | `corp_code` | string | N | 기업코드 (8자리) |
 | 2 | `base_year` | Int64 | N | Feature 기준연도 |
@@ -137,9 +140,9 @@
 
 ## 7. Training Dataset
 
-`data/processed/training_dataset.csv` — 16열 예정. 식별정보 5개, Feature 10개, Target 1개.
+`data/processed/training_dataset.csv` — 16열. 식별정보 5개, Feature 10개, Target 1개.
 
-| No. | 컬럼 | 자료형 | NULL 허용(안) | 설명 |
+| No. | 컬럼 | 자료형 | NULL 허용(계약) | 설명 |
 |---:|---|---|:---:|---|
 | 1 | `corp_code` | string | N | 기업코드 |
 | 2 | `corp_name` | string | Y | 기업명 |
@@ -168,7 +171,7 @@
 - 계약기간 종료일은 시작일 이상이어야 한다.
 - 재무금액은 계정에 따라 음수 허용.
 - 기준일 이후 공개된 공시 및 사후 확정 연결·고객사 매핑의 정보 누수를 검증한다.
-- Feature의 허용 범위는 산식 확정 후 검증한다.
+- Feature의 허용 범위는 feature_spec.md의 X1~X10 정의에 따라 검증한다.
 - 원천 CSV를 덮어쓰지 않으며 오류와 제외 사유를 기록한다.
 
 ## 9. 검증 범위와 확인 사항
@@ -187,6 +190,28 @@
 | feature_quality.csv | corp_code + base_year + snapshot_date (+ feature) | 커버리지·결측·시점 검증 |
 | target_provenance.csv | corp_code + base_year + snapshot_date (실행별) | 라벨 버전·공개일·cutoff |
 
-정정금액 후보의 원천 NULL 수는 13,969개 정정항목 기준이며, 최초공시번호 및 버전 관련 NULL 수는 65,753개 공시 버전 기준이다. 정정 통합 29,508행의 출력 결측률을 뜻하지 않는다. 관계 JSON은 관계 없음 `[]`와 확인 불가 NULL을 구분한다. 재무제표의 버전 선택은 관측 시점에 수행하며 과거 원본을 덮어쓰지 않는다.
+정정금액 후보의 원천 NULL 수는 13,969개 정정항목 기준이며, 최초공시번호 및 버전 관련 NULL 수는 65,753개 공시 버전 기준이다. 정정 통합 29,508행의 출력 결측률을 뜻하지 않는다. 관계 JSON은 관계 없음 `[]`와 확인 불가 NULL을 구분한다. 재무 원천 JSON은 덮어쓰지 않으며, 버전 선택 범위는 아래 문단을 따른다.
 
-재무제표 버전 보존과 OFS/CFS 선택을 구분한다. 확보한 원천 버전은 보존하고 Feature/Target 계산 시점에 해당 시점까지 공개된 버전 중 선택한다. 초기 학습은 12월 결산법인으로 제한한다(`target_spec.md` §11).
+현재 재무 원천은 수집 단계에서 OFS 우선(OFS 013일 때만 CFS)으로 선택된 기업·사업연도별 최신 보고서 1건이며 과거 버전(history)은 없다. 따라서 STEP 7은 수집 manifest 선택본만 통합하고, 과거 버전·공개일 근거가 승인된 수집으로 확보되면 버전을 보존하여 Feature/Target 시점에 공개된 버전을 선택하도록 확장한다. 초기 학습은 12월 결산법인으로 제한한다(`target_spec.md` §11).
+
+
+## 11. 물리 직렬화 및 품질 계약
+
+CSV UTF-8-SIG, 헤더 및 기존 26/11/13/14/14/16열 순서 고정. `__DART_NULL__`은 저장 시 결측 표현이며 로드 후 실제 문자열 잔존 0건을 검사한다. 빈 값도 로더에서 NULL 처리한다. ID는 string, 날짜는 ISO 날짜, 금액은 Decimal 기반 평문 문자열(지수형/float 반올림 금지), Feature는 nullable Float64/Int64, 라벨 Int8. Decimal 금액의 최대 precision/scale은 실제 분포 검증 후 DB 타입으로 확정하며 임의 절삭하지 않는다. JSON은 null을 사용하며 NaN/Infinity 직렬화 금지.
+
+재무 통합의 행 단위 `financial_data_status` 제안 enum: COMPLETE(5계정 유효), PARTIAL(1~4개 유효), UNUSABLE(0개 유효, 비원화 포함), FISCAL_YEAR_MISMATCH(보고서 사업연도가 요청 연도와 다름, 금액 NULL), UNIT_ANOMALY_REVIEW(인접 연도 대비 단위 이상 의심, 통합 CSV의 금액 5개는 NULL 처리하고 원천 금액은 `financial_account_audit.csv` 및 `financial_provenance.csv`에 보존). 계정 단위 상태는 `financial_account_audit.csv`의 `selection_status`(data_mapping §11-5)로 분리하며 두 enum을 혼용하지 않는다. 공개일·회계기간 적격성은 별도 provenance로 판정하며 COMPLETE가 학습 적격을 뜻하지 않는다. currency_code는 원천 통화코드를 그대로 보존한다(원화면 KRW, 한 재무제표 안에 통화가 혼재해 범위가 불명확하면 NULL). 비원화(예: USD, CNY) 재무제표는 `*_krw` 금액 컬럼 5개를 NULL로 두고 financial_data_status를 UNUSABLE로 처리하며, 비원화 금액을 KRW 컬럼에 저장하지 않는다. 기업명은 현재 마스터 표기이며 모델 피처가 아니다.
+
+보조 산출물 최소 논리 키 및 필드(핵심 CSV 변경 없음):
+
+| 보고서 | 키/최소 필드 |
+|---|---|
+| source_inventory.csv | source_path, row_count, column_count, sha256, run_id |
+| integration_quality.csv | stage, metric, value (기존 공유 형식 유지) |
+| financial_account_audit.csv | 재무 복합키, feature_account, source_path, source_row_index, account_id, account_nm, account_detail, sj_div, currency, amount_raw, selection_status, reason |
+| financial_provenance.csv | 재무 복합키, source_path, source_sha256, collected_at, receipt_date_candidate, financial_public_date, public_date_status, fiscal_year_end_month, fiscal_evidence, version_status |
+| financial_integration/receipt_date_review.csv | 재무 복합키, receipt_date_candidate, reason, resolution_status |
+| feature_quality.csv | 스냅샷 키, feature_name, coverage_status, eligible_count, used_count, excluded_count, reason, 관련 커버리지 |
+| target_provenance.csv | 스냅샷 키, target_year, rcept_no, fs_div, public_date, label_cutoff_date, selection_reason |
+| split_manifest.csv | 스냅샷 키, fold_id, split_role, training_cutoff_date, label_cutoff_date, eligibility_reason |
+
+보고서의 실제 중복 후보 행은 원천 행 번호로 식별하고 실행별 run_id 또는 분리된 경로로 구분한다. 이미 구현된 계약/정정 감사 스키마는 변경하지 않는다. 필수 근거가 없으면 NULL 및 사유를 남긴다.
