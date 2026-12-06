@@ -5,6 +5,9 @@ from pathlib import Path
 
 import pandas as pd
 
+from chainone.features.eligibility import evaluate, quality_checks, summarize
+from chainone.features.financial_asof import FinancialAsOf
+from chainone.features.temporal import classify_buyer_time, classify_corrections
 from chainone.preprocessing.contract_integration import (
     integrate_contracts,
     validate_integrated_contracts,
@@ -728,6 +731,102 @@ def run_financials(config: dict) -> None:
     print(f"Reports: {financial_report_dir}")
 
 
+def run_eligibility(config: dict) -> None:
+    """STEP 8-5~8-7: 시점 검증 및 학습 적격성(기존·복원 데이터만 사용, API 호출 없음)."""
+
+    paths = config["paths"]
+    settings = config["eligibility"]
+    sources = settings["sources"]
+    null_token = settings["null_token"]
+    interim = Path(paths["interim"])
+    report_dir = Path(paths["reports"])
+    out_dir = report_dir / settings["report_dir"]
+
+    def read(path) -> pd.DataFrame:
+        return pd.read_csv(ROOT / path if not Path(path).is_absolute() else path, dtype=str,
+                           keep_default_na=False, na_values=[null_token, ""])
+
+    print("=== Temporal Validation & Eligibility ===")
+
+    contracts = read(interim / config["contracts"]["output"])
+    corrections = read(interim / config["corrections"]["output"])
+    financials = read(interim / config["financials"]["output"])
+
+    rename_targets: set[str] = set()
+    for path, column in sources["rename_mappings"]:
+        rename_targets |= set(read(path)[column].dropna())
+
+    buyer_class = classify_buyer_time(contracts, read(sources["buyer_identity"]),
+                                      rename_targets)
+    classified = classify_corrections(corrections, read(sources["receipt_quality"]))
+    fin = FinancialAsOf(financials, read(sources["financial_links"]), read(sources["filings"]),
+                        read(sources["resolution"]), read(sources["restored_versions"]))
+
+    result = evaluate(contracts, classified, buyer_class, fin, settings)
+    summary = summarize(result)
+    checks = quality_checks(result, contracts, fin, set(contracts["supplier_corp_code"]),
+                            settings.get("split_pairs"))
+
+    policy = pd.DataFrame([
+        {"metric": "buyer_time_class", "status": k, "count": int(v)}
+        for k, v in buyer_class.value_counts().items()
+    ] + [
+        {"metric": "correction_class", "status": k, "count": int(v)}
+        for k, v in classified["correction_class"].value_counts().items()
+    ] + [
+        {"metric": "correction_linked", "status": str(k), "count": int(v)}
+        for k, v in classified["is_linked"].value_counts().items()
+    ] + [
+        {"metric": "termination_mentions", "status": k, "count": int(v)}
+        for k, v in classified.loc[classified["mentions_termination"], "correction_class"]
+        .value_counts().items()
+    ] + [
+        {"metric": "termination_status", "status": k, "count": int(v)}
+        for k, v in classified["termination_status"].value_counts().items()
+    ] + [
+        {"metric": "same_pair_status", "status": k, "count": int(v)}
+        for k, v in result["correction_events"]["same_pair_status"].value_counts().items()
+    ])
+
+    outputs = {
+        "contract_asof_selection.csv": result["contract_selection"],
+        "contract_visibility.csv": result["contract_visibility"],
+        "correction_asof_events.csv": result["correction_events"][[
+            "rcept_no", "supplier_corp_code", "original_rcept_no",
+            "previous_version_rcept_no", "public_date_confirmed", "base_year",
+            "snapshot_date", "correction_class", "receipt_selection_status", "is_linked",
+            "mentions_termination", "termination_status", "same_pair_status",
+            "event_usage"]],
+        "snapshot_eligibility.csv": result["snapshots"],
+        "feature_availability.csv": result["feature_availability"],
+        "financial_asof_selection.csv": result["x3_selection"],
+        "target_eligibility.csv": result["targets"],
+        "eligibility_summary.csv": summary,
+        "eligibility_checks.csv": checks,
+        "policy_review.csv": policy,
+    }
+
+    for name, frame in outputs.items():
+        save_csv_atomic(frame, out_dir / name, null_token)
+
+    failed = checks[checks["result"] == "FAIL"]
+    quality = pd.DataFrame(
+        [{"stage": "eligibility", "metric": row.check, "value": str(row.violations)}
+         for row in checks.itertuples()]
+        + [{"stage": "eligibility", "metric": "quality_checks",
+            "value": "PASS" if failed.empty else "FAIL"}])
+    save_quality_report(quality, report_dir / "integration_quality.csv")
+
+    print(checks.to_string(index=False))
+    print(summary[summary["section"] == "target"].pivot_table(
+        index=["run", "base_year"], columns="metric", values="value", aggfunc="first")
+        .to_string())
+    print(f"Reports: {out_dir}")
+
+    if not failed.empty:
+        raise SystemExit("eligibility quality checks failed")
+
+
 def main():
 
     parser = argparse.ArgumentParser()
@@ -739,6 +838,7 @@ def main():
             "contracts",
             "corrections",
             "financials",
+            "eligibility",
         ],
     )
 
@@ -757,6 +857,10 @@ def main():
     elif args.stage == "financials":
 
         run_financials(config)
+
+    elif args.stage == "eligibility":
+
+        run_eligibility(config)
 
 
 if __name__ == "__main__":

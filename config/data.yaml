@@ -60,3 +60,40 @@ financials:
 
   null_token: "__DART_NULL__"
   output: "integrated_financials.csv"
+
+eligibility:
+  # STEP 8-5~8-7 시점 검증 및 학습 적격성 (Feature 값·라벨 파일은 생성하지 않음)
+  feature_base_years: [2020, 2021, 2022, 2023, 2024]
+  x3_max_age: 2
+
+  # STEP 8-8 확정 정책(코드에서 검증, 다른 값은 거부)
+  # - 미래·미확정 고객 매핑 차단: 공시 당시 표기 근거(POINT_IN_TIME_USABLE)만 사용
+  # - 미연결 정정 제외(불완전성 기록), 금액 후보 없는 정정은 금액 변경 미확정
+  buyer_time_classes_usable: ["POINT_IN_TIME_USABLE"]
+  include_unlinked_corrections: false
+
+  # target_spec §12·§13.6 시계열 계획
+  target_runs:
+    - {name: "val_train", base_years: [2020], label_cutoff_date: "2022-12-31"}
+    - {name: "validation", base_years: [2022], label_cutoff_date: "2024-12-31"}
+    - {name: "final_train", base_years: [2020, 2021, 2022], label_cutoff_date: "2024-12-31"}
+    - {name: "test", base_years: [2024], label_cutoff_date: "2026-12-06"}  # Test 동결일 확정
+
+  # 분할 시점 정합성 검증 쌍 [학습 실행, 평가 실행]
+  split_pairs:
+    - ["val_train", "validation"]
+    - ["final_train", "test"]
+
+  sources:
+    receipt_quality: "reports/correction_integration/receipt_amount_quality.csv"
+    buyer_identity: "data/raw/opendart/tables/buyer_identity.csv"
+    rename_mappings:
+      - ["data/raw/opendart/mappings/company_history_mapping.csv", "new_name"]
+      - ["data/raw/opendart/mappings/buyer_merger_mapping.csv", "successor_name"]
+    financial_links: "reports/periodic_filings/full_financial_links.csv"
+    filings: "reports/periodic_filings/full_filings.csv"
+    resolution: "reports/xbrl_restoration/full_asof_resolution.csv"
+    restored_versions: "data/interim/restored_financial_versions.csv"
+
+  report_dir: "eligibility"
+  null_token: "__DART_NULL__"
