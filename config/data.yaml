@@ -1,0 +1,21 @@
+paths:
+  opendart_tables: "data/raw/opendart/tables"
+  opendart_mappings: "data/raw/opendart/mappings"
+  opendart_quality: "data/raw/opendart/quality"
+
+  interim: "data/interim"
+  reports: "reports"
+
+contracts:
+  expected_rows: 65747
+  expected_columns: 26
+
+  sources:
+    versions: "contract_versions.csv"
+    disclosures: "disclosure_list.csv"
+    text: "contract_text.csv"
+    buyer_identity: "buyer_identity.csv"
+    buyer_mapping: "contract_buyer_mapping.csv"
+
+  null_token: "__DART_NULL__"
+  output: "integrated_contracts.csv"
