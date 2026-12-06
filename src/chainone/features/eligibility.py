@@ -10,9 +10,14 @@ from __future__ import annotations
 
 import pandas as pd
 
+from chainone.features.contract_features import contract_features, year_contracts
+from chainone.features.correction_features import correction_features
+from chainone.features.customer_features import customer_features, year_customers
 from chainone.features.financial_asof import INVALID_ROW_STATUSES, FinancialAsOf, label_target
-from chainone.features.temporal import (
-    VALID_RATIO,
+from chainone.features.temporal import (  # noqa: F401  (정책 상수 재노출)
+    CHAIN_EXCLUDED,
+    UNDETERMINED_AMOUNT,
+    customer_reason,
     select_contract_versions,
     select_correction_events,
     to_decimal,
@@ -30,8 +35,6 @@ AVAILABILITY = ("COMPLETE", "PARTIAL", "NO_EVENTS_CONFIRMED", "UNAVAILABLE")
 
 # STEP 8-8 확정 정책(승인 범위 밖 설정은 거부)
 APPROVED_BUYER_CLASSES = {"POINT_IN_TIME_USABLE"}
-UNDETERMINED_AMOUNT = {"NO_AMOUNT_CANDIDATE", "AMOUNT_UNDETERMINED", "AMOUNT_INVALID"}
-CHAIN_EXCLUDED = {"EXCLUDED_ROOT_NOT_PUBLIC", "EXCLUDED_PREVIOUS_NOT_PUBLIC"}
 
 
 def validate_policy(settings: dict) -> None:
@@ -45,194 +48,17 @@ def validate_policy(settings: dict) -> None:
         raise ValueError("NO_AMOUNT_CANDIDATE is fixed as amount-change undetermined")
 
 
-def contract_attributes(contracts: pd.DataFrame, buyer_class: pd.Series) -> pd.DataFrame:
-    """선택 버전에 붙일 계약 속성(금액·기간·비율·고객)."""
+def snapshot_features(corp: str, t: int, frames: dict, blank: pd.DataFrame,
+                      events: pd.DataFrame, x3: dict) -> list[dict]:
+    """X1~X10 값·상태(COMPLETE/PARTIAL/NO_EVENTS_CONFIRMED/UNAVAILABLE)·사유·원천.
 
-    attr = contracts.set_index("rcept_no")[[
-        "contract_amount_krw", "contract_start_date", "contract_end_date",
-        "contract_to_revenue_pct", "contract_ratio_quality_status", "buyer_identity_key",
-    ]].copy()
-    amount = attr["contract_amount_krw"].map(to_decimal)
-    attr["amount_valid"] = amount.map(lambda v: v is not None and v >= 0)
-    attr["amount_positive"] = amount.map(lambda v: v is not None and v > 0)
-    start, end = attr["contract_start_date"], attr["contract_end_date"]
-    attr["period_valid"] = start.notna() & end.notna() & (start <= end)
-    attr["ratio_valid"] = (attr["contract_ratio_quality_status"].isin(VALID_RATIO)
-                           & attr["contract_to_revenue_pct"].map(to_decimal).notna())
-    attr["buyer_class"] = buyer_class.reindex(attr.index)
-
-    return attr
-
-
-def year_state(selection: pd.DataFrame, attr: pd.DataFrame, year: int,
-               usable_classes: set[str]) -> pd.DataFrame:
-    """기준연도 year의 공급사별 계약·고객 집계(시점 선택 결과 기준)."""
-
-    sel = selection.join(attr, on="selected_rcept_no")
-    selected = sel["selection_status"] == "SELECTED"
-    lo, hi = f"{year}-01-01", f"{year}-12-31"
-    overlap = (selected & sel["period_valid"].fillna(False).astype(bool)
-               & (sel["contract_start_date"] <= hi) & (sel["contract_end_date"] >= lo))
-    identified = (overlap & sel["buyer_identity_key"].notna()
-                  & sel["buyer_class"].isin(usable_classes))
-    restricted = overlap & sel["buyer_identity_key"].notna() & ~identified
-    window = sel["root_public_date"] >= f"{year - 2}-01-01"
-
-    frame = pd.DataFrame({
-        "supplier_corp_code": sel["supplier_corp_code"],
-        "x12_total": window,
-        "x12_valid": window & selected & sel["ratio_valid"].fillna(False).astype(bool),
-        "held": ~selected,
-        "overlap": overlap,
-        "overlap_amount_valid": overlap & sel["amount_valid"].fillna(False).astype(bool),
-        "identified": identified,
-        "identified_amount": identified & sel["amount_positive"].fillna(False).astype(bool),
-        "restricted": restricted,
-        "unidentified_overlap": overlap & sel["buyer_identity_key"].isna(),
-    })
-    state = frame.groupby("supplier_corp_code").sum()
-    customers = sel[identified].groupby("supplier_corp_code")["buyer_identity_key"] \
-        .agg(lambda s: frozenset(s))
-    state["customers"] = customers.reindex(state.index)
-
-    return state
-
-
-CORRECTION_STATE_COLUMNS = ["n_events", "n_verified", "n_undetermined", "n_unlinked_excluded",
-                            "n_chain_excluded"]
-
-
-def correction_state(events: pd.DataFrame) -> pd.DataFrame:
-    """공급사별 X9·X10 입력 집계.
-
-    금액 후보 없음·판정 불가·무효 금액은 '금액 변경 미확정'(실제 정정 없음과 구분),
-    미연결 정정은 제외하되 불완전성으로 기록한다.
+    적격성 판정과 Feature 생성이 같은 계산 결과를 사용한다(판정 기준 단일화).
     """
 
-    if events.empty:
-        return pd.DataFrame(columns=CORRECTION_STATE_COLUMNS)
-
-    used = events["event_usage"] == "USED"
-    frame = pd.DataFrame({
-        "supplier_corp_code": events["supplier_corp_code"], "n_events": 1,
-        "n_verified": used & (events["correction_class"] == "AMOUNT_VERIFIED"),
-        "n_undetermined": used & events["correction_class"].isin(UNDETERMINED_AMOUNT),
-        "n_unlinked_excluded": events["event_usage"] == "EXCLUDED_UNLINKED",
-        "n_chain_excluded": events["event_usage"].isin(CHAIN_EXCLUDED),
-    })
-
-    return frame.groupby("supplier_corp_code").sum()
-
-
-def customer_reason(restricted: int, unidentified: int) -> str | None:
-    """고객 정보 불확실성(시점 근거 부족·식별 불가)을 실제 고객 부재와 구분한다."""
-
-    parts = (["CUSTOMER_TIME_UNCERTAIN"] if restricted else []) \
-        + (["CUSTOMER_NOT_IDENTIFIABLE"] if unidentified else [])
-    return "|".join(parts) or None
-
-
-def grade(valid: int, total: int, empty_status: str = "UNAVAILABLE") -> str:
-    if total == 0:
-        return empty_status
-    if valid == 0:
-        return "UNAVAILABLE"
-    return "COMPLETE" if valid == total else "PARTIAL"
-
-
-def feature_availability(supplier: str, t: int, states: dict, corrections: pd.DataFrame,
-                         x3: dict) -> list[dict]:
-    """X1~X10 사용 가능 여부(값은 계산하지 않음)."""
-
-    def get(year: int, column: str, default=0):
-        frame = states[year]
-        return frame.at[supplier, column] if supplier in frame.index else default
-
-    x12_total, x12_valid = get(t, "x12_total"), get(t, "x12_valid")
-    overlap, overlap_valid = get(t, "overlap"), get(t, "overlap_amount_valid")
-    held = get(t, "held")
-    identified, identified_amount = get(t, "identified"), get(t, "identified_amount")
-    restricted, unidentified = get(t, "restricted"), get(t, "unidentified_overlap")
-    unknown_buyers = restricted + unidentified
-    buyer_reason = customer_reason(restricted, unidentified)
-    customers = get(t, "customers", None)
-
-    out = []
-
-    def add(feature, status, valid, total, reason=None):
-        out.append({"feature": feature, "availability_status": status, "n_valid": int(valid),
-                    "n_total": int(total), "reason": reason})
-
-    add(FEATURES[0], grade(x12_valid, x12_total), x12_valid, x12_total,
-        None if x12_valid else ("NO_WINDOW_CONTRACT" if x12_total == 0 else "NO_VALID_RATIO"))
-    add(FEATURES[1], grade(x12_valid, x12_total, "NO_EVENTS_CONFIRMED"), x12_valid, x12_total,
-        None if x12_valid or x12_total == 0 else "NO_VALID_RATIO")
-
-    if x3["status"] != "VALID":
-        add(FEATURES[2], "UNAVAILABLE", overlap_valid, overlap, x3["status"])
-    elif overlap == 0 and held == 0:
-        add(FEATURES[2], "NO_EVENTS_CONFIRMED", 0, 0)
-    else:
-        status = grade(overlap_valid, overlap + held)
-        add(FEATURES[2], status, overlap_valid, overlap + held,
-            "HELD_CONTRACTS" if held and status != "UNAVAILABLE" else
-            (None if status != "UNAVAILABLE" else "NO_VALID_AMOUNT_PERIOD"))
-
-    hhi_status = grade(identified_amount, overlap) if identified_amount else "UNAVAILABLE"
-    if hhi_status == "COMPLETE" and unknown_buyers:
-        hhi_status = "PARTIAL"
-    if overlap == 0:
-        hhi_reason = "HELD_CONTRACTS" if held else "NO_OVERLAP_CONTRACT"
-    elif identified_amount:
-        hhi_reason = buyer_reason
-    else:
-        hhi_reason = buyer_reason or "NO_IDENTIFIED_AMOUNT"
-    for feature in FEATURES[3:5]:
-        add(feature, hhi_status, identified_amount, overlap, hhi_reason)
-
-    if overlap == 0 and held == 0:
-        add(FEATURES[5], "NO_EVENTS_CONFIRMED", 0, 0)
-    else:
-        add(FEATURES[5], grade(identified, overlap + held), identified, overlap + held,
-            buyer_reason or (None if identified else "NO_IDENTIFIED_CUSTOMER"))
-
-    past_amount = get(t - 3, "identified_amount") if (t - 3) in states else 0
-    if identified_amount and past_amount:
-        past_partial = get(t - 3, "restricted") + get(t - 3, "unidentified_overlap")
-        add(FEATURES[6], "PARTIAL" if hhi_status == "PARTIAL" or past_partial else "COMPLETE",
-            1, 1)
-    else:
-        add(FEATURES[6], "UNAVAILABLE", 0, 1,
-            "NO_CURRENT_HHI" if not identified_amount else "NO_PAST_HHI")
-
-    history_years = [t - 1, t - 2, t - 3]
-    if customers is None or (isinstance(customers, float) and pd.isna(customers)):
-        add(FEATURES[7], "UNAVAILABLE", 0, 0, "NO_CURRENT_CUSTOMER")
-    elif not all(year in states for year in history_years):
-        add(FEATURES[7], "UNAVAILABLE", len(customers), len(customers), "HISTORY_NOT_REPRODUCED")
-    else:
-        partial = unknown_buyers or any(
-            get(year, "restricted") + get(year, "unidentified_overlap") for year in history_years)
-        add(FEATURES[7], "PARTIAL" if partial else "COMPLETE", len(customers), len(customers))
-
-    row = corrections.loc[supplier] if supplier in corrections.index else None
-    count = {c: 0 if row is None else int(row[c]) for c in CORRECTION_STATE_COLUMNS}
-    parts = [name for name, column in (("AMOUNT_CHANGE_UNDETERMINED", "n_undetermined"),
-                                       ("UNLINKED_CORRECTIONS_EXCLUDED", "n_unlinked_excluded"),
-                                       ("CHAIN_NOT_PUBLIC_EXCLUDED", "n_chain_excluded"))
-             if count[column]]
-    reason = "|".join(parts) or None
-
-    if count["n_verified"]:
-        status = "PARTIAL" if parts else "COMPLETE"
-    elif parts:
-        status = "UNAVAILABLE"
-    else:
-        status = "NO_EVENTS_CONFIRMED"       # 공개 정정 이벤트 없음이 확인된 경우만 0
-    for feature in FEATURES[8:]:
-        add(feature, status, count["n_verified"], count["n_events"], reason)
-
-    return out
+    frame_t = frames[t].get(corp, blank)
+    states = {year: year_customers(frames.get(year, {}).get(corp)) for year in range(t - 3, t + 1)}
+    return (contract_features(frame_t, x3) + customer_features(states, t)
+            + correction_features(events))
 
 
 def x3_denominator(fin: FinancialAsOf, corp: str, t: int, max_age: int) -> dict:
@@ -287,17 +113,19 @@ def evaluate(contracts: pd.DataFrame, corrections_classified: pd.DataFrame,
     usable = set(settings["buyer_time_classes_usable"])
     include_unlinked = bool(settings["include_unlinked_corrections"])
 
-    attr = contract_attributes(contracts, buyer_class)
     years = sorted({year for t in base_years for year in range(t - 3, t + 1)})
-    selections, states, audits = {}, {}, []
+    selections, frames, audits = {}, {}, []
 
     for year in years:
         as_of = f"{year}-12-31"
         selections[year] = select_contract_versions(contracts, as_of)
-        states[year] = year_state(selections[year], attr, year, usable)
+        frame = year_contracts(selections[year], contracts, buyer_class, year, usable)
+        frames[year] = dict(tuple(frame.groupby("supplier_corp_code")))
         audits.append({"as_of_date": as_of, **visibility_audit(contracts, as_of)})
+    blank = year_contracts(select_contract_versions(contracts.iloc[0:0], "1900-12-31"),
+                           contracts, buyer_class, 1900, usable)
 
-    snapshots, availability, events_all, x3_rows = [], [], [], []
+    snapshots, availability, events_all, x3_rows, results = [], [], [], [], []
 
     for t in base_years:
         snapshot = f"{t}-12-31"
@@ -305,17 +133,19 @@ def evaluate(contracts: pd.DataFrame, corrections_classified: pd.DataFrame,
         events = select_correction_events(corrections_classified, contracts, window_start,
                                           snapshot, include_unlinked)
         events_all.append(events.assign(base_year=t, snapshot_date=snapshot))
-        corr = correction_state(events)
+        by_supplier = dict(tuple(events.groupby("supplier_corp_code")))
+        no_events = events.iloc[0:0]
 
-        state = states[t]
-        x12_or_overlap = set(state.index[(state["x12_total"] > 0) | (state["overlap"] > 0)])
-        population = sorted(x12_or_overlap | set(events["supplier_corp_code"]))
+        observed = {corp for corp, frame in frames[t].items()
+                    if (frame["in_window"] | frame["overlap"]).any()}
+        population = sorted(observed | set(events["supplier_corp_code"]))
 
         for corp in population:
             x3 = x3_denominator(fin, corp, t, max_age)
             fiscal = fiscal_status_at(fin, corp, t, max_age)
-            rows = feature_availability(corp, t, states, corr, x3)
-            available = sum(r["availability_status"] != "UNAVAILABLE" for r in rows)
+            rows = snapshot_features(corp, t, frames, blank, by_supplier.get(corp, no_events),
+                                     x3)
+            available = sum(r["status"] != "UNAVAILABLE" for r in rows)
 
             if fiscal != "DECEMBER_CONFIRMED":
                 reason = fiscal
@@ -327,8 +157,11 @@ def evaluate(contracts: pd.DataFrame, corrections_classified: pd.DataFrame,
             snapshots.append({"corp_code": corp, "base_year": t, "snapshot_date": snapshot,
                               "fiscal_status": fiscal, "features_available": available,
                               "feature_eligible": reason is None, "exclusion_reason": reason})
-            availability.extend({"corp_code": corp, "base_year": t, "snapshot_date": snapshot,
-                                 **r} for r in rows)
+            key = {"corp_code": corp, "base_year": t, "snapshot_date": snapshot}
+            availability.extend({**key, "feature": r["feature"],
+                                 "availability_status": r["status"], "n_valid": r["n_valid"],
+                                 "n_total": r["n_total"], "reason": r["reason"]} for r in rows)
+            results.extend({**key, **r} for r in rows)
 
             selection = x3["selection"] or {}
             x3_rows.append({"usage": "X3_DENOMINATOR", "corp_code": corp, "base_year": t,
@@ -389,6 +222,8 @@ def evaluate(contracts: pd.DataFrame, corrections_classified: pd.DataFrame,
         "feature_availability": pd.DataFrame(availability),
         "x3_selection": pd.DataFrame(x3_rows),
         "targets": pd.DataFrame(target_rows),
+        "feature_results": pd.DataFrame(results),   # 값·원천 포함(Feature 단계 재사용)
+        "year_frames": frames,                       # 연도별 계약 관측(커버리지 산출용)
     }
 
 

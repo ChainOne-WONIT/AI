@@ -97,3 +97,10 @@ eligibility:
 
   report_dir: "eligibility"
   null_token: "__DART_NULL__"
+
+features:
+  # STEP 9~12 Feature Snapshot (시점·정책 설정은 eligibility 섹션 재사용)
+  output: "data/features/feature_snapshot.csv"
+  quality_output: "feature_quality.csv"
+  report_dir: "features"
+  null_token: "__DART_NULL__"

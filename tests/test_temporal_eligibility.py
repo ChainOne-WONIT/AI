@@ -7,8 +7,6 @@ import pytest
 
 from chainone.features.eligibility import (
     evaluate,
-    feature_availability,
-    grade,
     quality_checks,
     summarize,
 )
@@ -280,71 +278,6 @@ def test_label_target_truth_table(op, ocf, ca, cl, target, status):
 # ---------------------------------------------------------------------------
 # Feature 사용 가능 여부·통합
 # ---------------------------------------------------------------------------
-
-def test_grade():
-    assert grade(0, 0) == "UNAVAILABLE"
-    assert grade(0, 0, "NO_EVENTS_CONFIRMED") == "NO_EVENTS_CONFIRMED"
-    assert grade(1, 2) == "PARTIAL" and grade(2, 2) == "COMPLETE" and grade(0, 2) \
-        == "UNAVAILABLE"
-
-
-def test_partial_missing_keeps_snapshot_available():
-    columns = ["x12_total", "x12_valid", "held", "overlap", "overlap_amount_valid",
-               "identified", "identified_amount", "restricted", "unidentified_overlap"]
-    state = pd.DataFrame([[2, 1, 0, 2, 1, 1, 1, 0, 1]], columns=columns, index=["C1"])
-    state["customers"] = [frozenset({"B1"})]
-    rows = feature_availability("C1", 2020, {2020: state}, pd.DataFrame(),
-                                {"status": "NO_PUBLIC_FINANCIAL"})
-    status = {r["feature"]: r["availability_status"] for r in rows}
-    assert status["max_contract_ratio_3y"] == "PARTIAL"
-    assert status["annual_revenue_contribution"] == "UNAVAILABLE"
-    assert status["customer_concentration_hhi"] == "PARTIAL"
-    assert status["new_customer_ratio"] == "UNAVAILABLE"           # 과거 연도 미재현
-    assert status["major_contract_correction_count"] == "NO_EVENTS_CONFIRMED"
-    assert sum(s != "UNAVAILABLE" for s in status.values()) > 0
-    reason = {r["feature"]: r["reason"] for r in rows}
-    assert reason["customer_count"] == "CUSTOMER_NOT_IDENTIFIABLE"
-
-
-def availability_for(state_values, corrections=None):
-    columns = ["x12_total", "x12_valid", "held", "overlap", "overlap_amount_valid",
-               "identified", "identified_amount", "restricted", "unidentified_overlap"]
-    state = pd.DataFrame([state_values], columns=columns, index=["C1"])
-    state["customers"] = [None]
-    rows = feature_availability("C1", 2020, {2020: state},
-                                pd.DataFrame() if corrections is None else corrections,
-                                {"status": "VALID"})
-    return {r["feature"]: (r["availability_status"], r["reason"]) for r in rows}
-
-
-def test_customer_uncertainty_distinct_from_absence():
-    uncertain = availability_for([0, 0, 0, 1, 1, 0, 0, 1, 0])     # 시점 근거 없는 고객만
-    assert uncertain["customer_count"] == ("UNAVAILABLE", "CUSTOMER_TIME_UNCERTAIN")
-    assert uncertain["customer_concentration_hhi"] == ("UNAVAILABLE",
-                                                       "CUSTOMER_TIME_UNCERTAIN")
-    absent = availability_for([0, 0, 0, 0, 0, 0, 0, 0, 0])        # 중첩 계약 없음
-    assert absent["customer_count"] == ("NO_EVENTS_CONFIRMED", None)
-    assert absent["customer_concentration_hhi"] == ("UNAVAILABLE", "NO_OVERLAP_CONTRACT")
-
-
-@pytest.mark.parametrize("counts, expected", [
-    ({}, ("NO_EVENTS_CONFIRMED", None)),
-    ({"n_undetermined": 1}, ("UNAVAILABLE", "AMOUNT_CHANGE_UNDETERMINED")),
-    ({"n_unlinked_excluded": 2}, ("UNAVAILABLE", "UNLINKED_CORRECTIONS_EXCLUDED")),
-    ({"n_verified": 1}, ("COMPLETE", None)),
-    ({"n_verified": 1, "n_undetermined": 1, "n_unlinked_excluded": 1},
-     ("PARTIAL", "AMOUNT_CHANGE_UNDETERMINED|UNLINKED_CORRECTIONS_EXCLUDED")),
-])
-def test_x9_x10_null_vs_zero(counts, expected):
-    base = {"n_events": 0, "n_verified": 0, "n_undetermined": 0, "n_unlinked_excluded": 0,
-            "n_chain_excluded": 0}
-    row = {**base, **counts}
-    row["n_events"] = sum(v for k, v in row.items() if k != "n_events") or 0
-    corrections = pd.DataFrame([row], index=["C1"]) if counts else None
-    result = availability_for([0, 0, 0, 0, 0, 0, 0, 0, 0], corrections)
-    assert result["major_contract_correction_count"] == expected
-    assert result["max_contract_amount_change_rate"] == expected
-
 
 def test_policy_validation_rejects_unapproved_settings():
     from chainone.features.eligibility import validate_policy

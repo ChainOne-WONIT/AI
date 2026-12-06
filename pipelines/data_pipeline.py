@@ -5,8 +5,14 @@ from pathlib import Path
 
 import pandas as pd
 
-from chainone.features.eligibility import evaluate, quality_checks, summarize
+from chainone.features.eligibility import FEATURES, evaluate, quality_checks, summarize
 from chainone.features.financial_asof import FinancialAsOf
+from chainone.features.snapshot import (
+    build_features,
+    feature_checks,
+    feature_statistics,
+    typed_snapshot,
+)
 from chainone.features.temporal import classify_buyer_time, classify_corrections
 from chainone.preprocessing.contract_integration import (
     integrate_contracts,
@@ -731,22 +737,17 @@ def run_financials(config: dict) -> None:
     print(f"Reports: {financial_report_dir}")
 
 
-def run_eligibility(config: dict) -> None:
-    """STEP 8-5~8-7: 시점 검증 및 학습 적격성(기존·복원 데이터만 사용, API 호출 없음)."""
+def load_asof_inputs(config: dict) -> dict:
+    """STEP 8 시점 검증 입력(통합·복원·보조 산출물) 로드 및 분류. API 호출 없음."""
 
-    paths = config["paths"]
     settings = config["eligibility"]
     sources = settings["sources"]
     null_token = settings["null_token"]
-    interim = Path(paths["interim"])
-    report_dir = Path(paths["reports"])
-    out_dir = report_dir / settings["report_dir"]
+    interim = Path(config["paths"]["interim"])
 
     def read(path) -> pd.DataFrame:
         return pd.read_csv(ROOT / path if not Path(path).is_absolute() else path, dtype=str,
                            keep_default_na=False, na_values=[null_token, ""])
-
-    print("=== Temporal Validation & Eligibility ===")
 
     contracts = read(interim / config["contracts"]["output"])
     corrections = read(interim / config["corrections"]["output"])
@@ -761,6 +762,24 @@ def run_eligibility(config: dict) -> None:
     classified = classify_corrections(corrections, read(sources["receipt_quality"]))
     fin = FinancialAsOf(financials, read(sources["financial_links"]), read(sources["filings"]),
                         read(sources["resolution"]), read(sources["restored_versions"]))
+
+    return {"contracts": contracts, "classified": classified, "buyer_class": buyer_class,
+            "fin": fin}
+
+
+def run_eligibility(config: dict) -> None:
+    """STEP 8-5~8-7: 시점 검증 및 학습 적격성(기존·복원 데이터만 사용, API 호출 없음)."""
+
+    settings = config["eligibility"]
+    null_token = settings["null_token"]
+    report_dir = Path(config["paths"]["reports"])
+    out_dir = report_dir / settings["report_dir"]
+
+    print("=== Temporal Validation & Eligibility ===")
+
+    inputs = load_asof_inputs(config)
+    contracts, classified = inputs["contracts"], inputs["classified"]
+    buyer_class, fin = inputs["buyer_class"], inputs["fin"]
 
     result = evaluate(contracts, classified, buyer_class, fin, settings)
     summary = summarize(result)
@@ -827,6 +846,77 @@ def run_eligibility(config: dict) -> None:
         raise SystemExit("eligibility quality checks failed")
 
 
+def run_features(config: dict) -> None:
+    """STEP 9~12: X1~X10 계산 및 feature_snapshot.csv 생성(Target·학습 데이터 미생성)."""
+
+    settings = config["eligibility"]
+    feature_settings = config["features"]
+    null_token = feature_settings["null_token"]
+    report_dir = Path(config["paths"]["reports"])
+    out_dir = report_dir / feature_settings["report_dir"]
+    output_path = ROOT / feature_settings["output"]
+
+    print("=== Feature Engineering (X1~X10) ===")
+
+    inputs = load_asof_inputs(config)
+    contracts, fin = inputs["contracts"], inputs["fin"]
+    result = evaluate(contracts, inputs["classified"], inputs["buyer_class"], fin, settings)
+    built = build_features(result, contracts)
+    snapshot = built["snapshot"]
+
+    save_csv_atomic(snapshot, output_path, null_token)
+    reloaded = pd.read_csv(output_path, dtype=str, keep_default_na=False,
+                           na_values=[null_token, ""])
+    roundtrip = typed_snapshot(reloaded.assign(**{
+        f: pd.to_numeric(reloaded[f]) for f in FEATURES},
+        base_year=reloaded["base_year"].astype(int)))
+    pd.testing.assert_frame_equal(snapshot, roundtrip)
+
+    x3 = result["x3_selection"]
+    x3_public = x3.set_index(["corp_code", "base_year"])["amount_public_date"]
+    checks = pd.concat([
+        feature_checks(snapshot, built["status"], contracts, result["correction_events"],
+                       x3_public),
+        quality_checks(result, contracts, fin, set(contracts["supplier_corp_code"]))
+        .assign(check=lambda f: "asof_" + f["check"]),
+        pd.DataFrame([{"check": "csv_roundtrip", "violations": 0, "result": "PASS",
+                       "note": "typed reload equals in-memory snapshot"}]),
+    ], ignore_index=True)
+
+    statistics = feature_statistics(snapshot)
+    provenance = built["status"][["corp_code", "base_year", "snapshot_date", "feature",
+                                  "sources"]].dropna(subset=["sources"])
+
+    save_csv_atomic(built["quality"], report_dir / feature_settings["quality_output"],
+                    null_token)
+    for name, frame in {
+        "feature_status.csv": built["status"].drop(columns=["sources"]),
+        "feature_provenance.csv": provenance,
+        "feature_statistics.csv": statistics,
+        "feature_checks.csv": checks,
+        "snapshot_exclusions.csv": built["excluded"],
+    }.items():
+        save_csv_atomic(frame, out_dir / name, null_token)
+
+    failed = checks[checks["result"] == "FAIL"]
+    quality = pd.DataFrame(
+        [{"stage": "features", "metric": row.check, "value": str(row.violations)}
+         for row in checks.itertuples()]
+        + [{"stage": "features", "metric": "snapshot_rows", "value": str(len(snapshot))},
+           {"stage": "features", "metric": "quality_checks",
+            "value": "PASS" if failed.empty else "FAIL"}])
+    save_quality_report(quality, report_dir / "integration_quality.csv")
+
+    print(f"Snapshot: {output_path} | rows {len(snapshot):,} x {len(snapshot.columns)}")
+    print(snapshot.groupby("base_year").size().to_string())
+    print(checks[checks["result"] == "FAIL"].to_string(index=False) if len(failed)
+          else f"Checks: {len(checks)} PASS")
+    print(f"Reports: {out_dir}")
+
+    if not failed.empty:
+        raise SystemExit("feature quality checks failed")
+
+
 def main():
 
     parser = argparse.ArgumentParser()
@@ -839,6 +929,7 @@ def main():
             "corrections",
             "financials",
             "eligibility",
+            "features",
         ],
     )
 
@@ -861,6 +952,10 @@ def main():
     elif args.stage == "eligibility":
 
         run_eligibility(config)
+
+    elif args.stage == "features":
+
+        run_features(config)
 
 
 if __name__ == "__main__":
