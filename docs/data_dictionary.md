@@ -189,10 +189,77 @@
 | financial_provenance.csv | corp_code + bsns_year + fs_div + rcept_no | 계정·회계기간·공개일·버전 근거 |
 | feature_quality.csv | corp_code + base_year + snapshot_date (+ feature) | 커버리지·결측·시점 검증 |
 | target_provenance.csv | corp_code + base_year + snapshot_date (실행별) | 라벨 버전·공개일·cutoff |
+| company_collection/{mode}_collection.csv | corp_code | 기업개황(company.json) 수집 상태·현재 결산월(acc_mt)·원천 추적 |
+| periodic_filings/{mode}_collection.csv | corp_code | 정기공시 목록(list.json) 수집 상태·건수·페이지 |
+| periodic_filings/{mode}_filings.csv | rcept_no | 정기공시 행·보고서 종류·정정 여부·보고 기간·최초/최신 버전 |
+| periodic_filings/{mode}_financial_links.csv | corp_code + bsns_year + rcept_no | 재무 접수번호 매칭·공개일·사업연도별 결산월 검증 |
+| periodic_filings/{mode}_restoration_targets.csv | corp_code + bsns_year + usage_role + as_of_date | 기준일 필요 버전이 보유 버전과 다른 사용처(복원 사유 포함) |
+| xbrl_restoration/{mode}_collection.csv | rcept_no + reprt_code | fnlttXbrl 수집 상태·zip 해시·캐시 여부 |
+| xbrl_restoration/{mode}_restored_accounts.csv | rcept_no + account | 버전별 계정 추출 상태·context·단위·정밀도·보유 금액 대비 |
+| xbrl_restoration/full_asof_resolution.csv | corp_code + bsns_year + usage_role + as_of_date | 기준일 금액 버전 판정(HELD/RESTORED/UNRESOLVED) |
+
+**기업개황 수집 결과 스키마 (STEP 8-2 구현).** 원천 `data/raw/opendart/company/{corp_code}.json`(최상위 `request`{endpoint, corp_code}/`collected_at`/`response` 원문 전체, API Key 미저장, 재수집 시 기존 파일은 `history/{corp_code}_{UTC}.json`으로 보존). 결과 CSV `reports/company_collection/{pilot|full}_collection.csv`는 corp_code PK, 17열: `corp_code`, `collection_status`, `api_status`, `api_message`, `response_corp_code`, `corp_code_match`, `corp_name`, `acc_mt_raw`, `acc_mt`, `acc_mt_status`, `fiscal_month_scope`, `historical_fiscal_month_status`, `source_path`(raw 디렉터리 기준 상대 경로), `source_sha256`, `collected_at`, `from_cache`, `error`. UTF-8-SIG, 결측 `__DART_NULL__`.
+
+| 상태 컬럼 | 값 | 의미 |
+|---|---|---|
+| collection_status | SUCCESS | 000 응답, 요청·응답 corp_code 일치 |
+| | NO_DATA | 013 응답 |
+| | INVALID_RESPONSE | 000 응답이나 corp_code 불일치 등 구조 오류(acc_mt 미채택) |
+| | ERROR | 재시도 후 요청 실패(원천 파일 미생성) |
+| acc_mt_status | VALID | 두 자리 01~12 |
+| | MISSING | 키 없음·NULL·공백 |
+| | INVALID_FORMAT | 두 자리 숫자가 아님(보정하지 않음) |
+| | OUT_OF_RANGE | 00 또는 13 이상 |
+| | NOT_AVAILABLE | SUCCESS가 아니어서 판정 불가 |
+
+**정기공시 목록 스키마 (STEP 8-3 구현).** 원천 `data/raw/opendart/periodic_filings/{corp_code}/page_{NNN}.json`(최상위 `request`{endpoint, corp_code, bgn_de, end_de, pblntf_ty, pblntf_detail_ty, last_reprt_at, page_count, page_no}/`collected_at`/`response` 원문 전체, API Key 미저장, 재수집 시 `history/`에 보존). 요청 조건이 다른 캐시는 재조회한다. 서버는 `pblntf_detail_ty=A001`을 지정해도 반기·분기보고서를 함께 반환하므로 보고서 종류는 보고서명으로 판정한다(`사업보고서`=ANNUAL, `반기보고서`=HALF, `분기보고서`=QUARTER, 그 외 OTHER). 모든 행(최초·정정·철회)을 보존한다.
+
+| 파일 | 주요 컬럼 |
+|---|---|
+| `{mode}_collection.csv` | corp_code, collection_status(SUCCESS/NO_DATA/INCONSISTENT/ERROR), total_count, total_page, rows_collected, pages_from_cache, pages_fetched, error |
+| `{mode}_filings.csv` | corp_code, rcept_no, rcept_dt, report_nm, report_base_nm, report_kind, report_tags, is_amendment(태그에 '정정' 포함), rm, is_withdrawn(rm에 '철'), period_ym/period_year/period_month(보고서명 "(YYYY.MM)"), flr_nm, original_rcept_no/dt(같은 기업·종류·보고 기간의 철회 제외 최초 비정정본), latest_rcept_no/dt(철회 제외 최종 접수), version_count, version_seq |
+| `{mode}_financial_links.csv` | 재무 키 + 매칭 공시 컬럼, link_status(MATCHED/NOT_IN_LIST/CORP_NOT_COLLECTED), financial_public_date, financial_first_public_date, public_date_status, version_differs_from_original, is_latest_version, rcept_dt_matches_rcept_no, period_year_minus_bsns_year, prior_annual_period_ym, fiscal_period_months, fiscal_month_status, fiscal_month_reason, report_fiscal_month, current_acc_mt, fiscal_month_check |
+| `{mode}_restoration_targets.csv` | corp_code, bsns_year, base_year, usage_role(FEATURE_SNAPSHOT/TARGET_LABEL_CUTOFF), as_of_date, held_rcept_no, held_public_date, restore_rcept_no, restore_public_date, restore_report_nm, prior_version_status(AVAILABLE/NO_PRIOR_VERSION), fiscal_month_status, report_fiscal_month |
+
+- 공개일: `financial_public_date`는 재무 rcept_no와 정확히 매칭된 사업보고서의 `rcept_dt`(현재 금액 버전 공개일), `financial_first_public_date`는 같은 보고 기간 최초 제출본의 `rcept_dt`이다. 매칭되지 않았거나 사업보고서가 아니면 NULL·UNVERIFIED. 접수번호 앞 8자리는 공개일 근거로 사용하지 않는다(불일치 사례 존재).
+- 사업연도별 결산월: 매칭 사업보고서의 보고 기간 연도가 bsns_year와 같고, 같은 연도 사업보고서 기간이 하나이며, 직전 사업보고서 기간과의 간격이 12개월(직전 기간 미수집 시 판정 생략)이면 `fiscal_month_status=VERIFIED`, `report_fiscal_month`=보고 기간 월(`fiscal_month_reason=REPORT_PERIOD`). 그 외(NOT_MATCHED, NOT_ANNUAL_REPORT, PERIOD_MISSING, PERIOD_YEAR_MISMATCH, MULTIPLE_ANNUAL_PERIODS_IN_YEAR, FISCAL_PERIOD_NOT_12_MONTHS)는 UNVERIFIED이며 결산월을 기록하지 않는다. `current_acc_mt`·`fiscal_month_check`는 비교용이며 과거 연도에 소급하지 않는다.
+- 복원 대상: 기준일 시점에 사용될 재무 행의 보유 버전 공개일이 기준일 이후인 경우. Feature는 스냅샷 t-12-31까지 최초 공개된 사업연도 중 최신(최대 경과 2년), Target은 `target_year`(=bsns_year) 재무를 label cutoff(2022-12-31, 2024-12-31, Test 동결 제안 2026-12-06)별로 판정한다. `restore_rcept_no`는 기준일까지 공개된 같은 보고서의 최신 비철회 버전이다. 기준일 설정은 `config/financials.yaml`의 `periodic_filings.restoration`.
+
+**재무 버전 복원 스키마 (STEP 8-4 구현).** 원천 `data/raw/opendart/xbrl/{rcept_no}_{reprt_code}.zip`(fnlttXbrl 원문)과 같은 이름의 `.json` 메타(`request`{endpoint, rcept_no, reprt_code}, `collected_at`, `api_status`, `api_message`, `zip_sha256`, `zip_size`, `members`; API Key 미저장). 013/014도 메타로 기록하며, 메타·zip 해시가 일치하는 캐시는 재호출하지 않는다.
+
+`data/interim/restored_financial_versions.csv` — 복원 버전당 1행, PK `rcept_no`, 17열: `corp_code`, `bsns_year`, `fs_div`(보유 통합 행의 범위), `rcept_no`, `rcept_dt`, `report_nm`, 재무계정 5개(DECIMAL(20,0), KRW), `currency_code`, `restoration_status`(COMPLETE/PARTIAL/FAILED), `account_statuses`, `precision`, `source_path`(xbrl 디렉터리 기준), `source_sha256`. RESTORED가 아닌 계정은 NULL이며 다른 버전·범위·기간 값으로 채우지 않는다. 기존 `integrated_financials.csv`는 변경하지 않는다.
+
+| 규칙 | 내용 |
+|---|---|
+| 계정 | `ACCOUNT_RULES` 표준계정 ID와 같은 XBRL 개념(ifrs-full/dart 네임스페이스)만 사용. 계정명 대체·합산 없음 |
+| context | 보고 기간 종료일 instant(BS) 또는 정확히 12개월 duration(IS·CF). 차원은 `ConsolidatedAndSeparateFinancialStatementsAxis` 하나(OFS=SeparateMember, CFS=ConsolidatedMember)만 허용 |
+| 값 | 단위 KRW, 정수, 동일 개념·context 값 단일. 상태 RESTORED/NOT_FOUND/NIL/CONFLICT/CURRENCY_REVIEW/INVALID_AMOUNT. `precision`은 decimals 기준 EXACT 또는 ROUNDED_1E{n} |
+| 정합성 | 인스턴스 entity = corp_code, 당기 context 연도 = bsns_year, DOCTYPE/ENTITY 선언 거부 |
+
+기준일 금액 버전 판정(`full_asof_resolution.csv`): 기준일까지 공개된 비철회 사업보고서 버전을 최신순으로 따라가 첫 번째로 금액이 확인되는 버전을 사용한다. 보유 버전이면 HELD, XBRL 복원 버전이면 RESTORED. [첨부정정]은 (a) 보유 JSON을 그 공시 이후 수집했는데도 API 현재 버전이 그보다 앞선 보유 버전인 경우(`API_CURRENT_VERSION`) 또는 (b) fnlttXbrl 014(`XBRL_NO_FILE`)인 경우에만 재무 변경 없음으로 보고 직전 버전으로 넘어간다. 근거가 없거나 복원 실패·014인 정정본은 UNRESOLVED이며 미래 정정본·최신본으로 대체하지 않는다. 대상은 사업연도 결산월이 VERIFIED이고 12월인 행이며 결산월 미검증 행은 보류한다.
+
+`acc_mt`는 VALID일 때만 원천값을 그대로 저장하며 결측·비정상 값을 12월로 대체하지 않는다. `fiscal_month_scope=CURRENT_COMPANY_PROFILE`은 수집 시점 기업개황의 현재 결산월임을 뜻하고, `historical_fiscal_month_status=UNVERIFIED`는 과거 사업연도별 결산월이 검증되지 않았음을 뜻한다. 현재 결산월을 과거 사업연도에 소급 적용하지 않으며, 공시 접수월만으로 결산월을 확정하지 않는다.
 
 정정금액 후보의 원천 NULL 수는 13,969개 정정항목 기준이며, 최초공시번호 및 버전 관련 NULL 수는 65,753개 공시 버전 기준이다. 정정 통합 29,508행의 출력 결측률을 뜻하지 않는다. 관계 JSON은 관계 없음 `[]`와 확인 불가 NULL을 구분한다. 재무 원천 JSON은 덮어쓰지 않으며, 버전 선택 범위는 아래 문단을 따른다.
 
 현재 재무 원천은 수집 단계에서 OFS 우선(OFS 013일 때만 CFS)으로 선택된 기업·사업연도별 최신 보고서 1건이며 과거 버전(history)은 없다. 따라서 STEP 7은 수집 manifest 선택본만 통합하고, 과거 버전·공개일 근거가 승인된 수집으로 확보되면 버전을 보존하여 Feature/Target 시점에 공개된 버전을 선택하도록 확장한다. 초기 학습은 12월 결산법인으로 제한한다(`target_spec.md` §11).
+
+**시점 검증·학습 적격성 스키마 (STEP 8-5~8-8 구현).** `data_pipeline.py --stage eligibility`가 기존·복원 데이터만으로 생성한다(API 호출 없음, Feature 값·`target_labels.csv` 미생성). 출력은 `reports/eligibility/`이며 날짜는 'YYYY-MM-DD', 기준일 당일 공개분 포함.
+
+| 파일 | 단위·키 | 주요 컬럼 |
+|---|---|---|
+| `contract_asof_selection.csv` | 기준일×계약 그룹, PK (`as_of_date`, `original_rcept_no`) | `supplier_corp_code`, `root_public_date`, `selection_status`(SELECTED/HOLD_AMBIGUOUS_ORDER/HOLD_BROKEN_CHAIN/HOLD_DUPLICATE_SEQ), `selected_rcept_no`·`selected_public_date`·`selected_version_seq`(SELECTED만), `visible_versions`, `future_versions_excluded` |
+| `contract_visibility.csv` | 기준일 | `rows_visible`, `rows_future`, `rows_public_unconfirmed`, `unlinked_corrections_visible` |
+| `correction_asof_events.csv` | 기준연도×정정공시, PK (`base_year`, `rcept_no`) | `correction_class`(AMOUNT_VERIFIED/AMOUNT_INVALID/AMOUNT_UNDETERMINED/NO_AMOUNT_CANDIDATE), `receipt_selection_status`, `is_linked`, `mentions_termination`, `termination_status`(CONFIRMED_BY_VERIFIED_AMOUNT/MENTION_ONLY), `same_pair_status`(CONFIRMED_SAME_EVENT/DISTINCT_EVENT_KEPT), `event_usage`(USED/EXCLUDED_UNLINKED/EXCLUDED_ROOT_NOT_PUBLIC/EXCLUDED_PREVIOUS_NOT_PUBLIC/DUPLICATE_REDISCLOSURE) |
+| `snapshot_eligibility.csv` | PK (`corp_code`, `base_year`) | `snapshot_date`, `fiscal_status`(DECEMBER_CONFIRMED/FISCAL_MONTH_HOLD/NON_DECEMBER/FISCAL_UNKNOWN), `features_available`, `feature_eligible`, `exclusion_reason` |
+| `feature_availability.csv` | PK (`corp_code`, `base_year`, `feature`) | `availability_status`(COMPLETE/PARTIAL/NO_EVENTS_CONFIRMED/UNAVAILABLE), `n_valid`, `n_total`, `reason` |
+| `financial_asof_selection.csv` | X3 분모, PK (`corp_code`, `base_year`) | `x3_status`, `bsns_year`, `selection_status`, `fs_div`, `amount_rcept_no`, `amount_public_date`, `first_public_date` |
+| `target_eligibility.csv` | PK (`run`, `corp_code`, `base_year`) | `target_year`, `label_cutoff_date`, `selection_status`(HELD/RESTORED/UNRESOLVED/NOT_PUBLIC/FISCAL_MONTH_HOLD/NON_DECEMBER/FINANCIAL_NOT_FOUND/RESOLUTION_MISSING), `amount_rcept_no`, `amount_public_date`, `fs_div`, R1·R2·`target`(Int, NULL 유지), `target_status`, `training_eligible`, `exclusion_reason` |
+| `eligibility_summary.csv` | 긴 형식 | `section`(snapshot/feature/target), `run`, `base_year`, `metric`, `value` |
+| `eligibility_checks.csv` | 검증 항목 | `check`, `violations`, `result`(PASS/FAIL), `note` |
+| `policy_review.csv` | 정책 집계 | `metric`, `status`, `count` |
+
+`reason`은 `|`로 결합한다. 고객 불확실성(`CUSTOMER_TIME_UNCERTAIN`, `CUSTOMER_NOT_IDENTIFIABLE`)과 실제 부재(`NO_OVERLAP_CONTRACT` 또는 NO_EVENTS_CONFIRMED), 정정 불완전성(`AMOUNT_CHANGE_UNDETERMINED`, `UNLINKED_CORRECTIONS_EXCLUDED`, `CHAIN_NOT_PUBLIC_EXCLUDED`)과 정정 없음(NO_EVENTS_CONFIRMED)을 구분한다. NO_EVENTS_CONFIRMED(실제 0)는 `n_total=0`일 때만 허용한다. `integration_quality.csv`에는 stage `eligibility`로 검증 결과를 추가한다.
 
 
 ## 11. 물리 직렬화 및 품질 계약
