@@ -1,5 +1,8 @@
 # Data Inventory
 
+> 설계 기준선 v1.0 | 2026-12-07 | 구현 목표 및 검증 계약. 실측 완료 여부는 실행 보고서로 관리한다. 미확정 외부 의존성과 검증 실패는 차단 조건으로 취급한다. 산식·핵심 스키마는 원본 유지; 새 운영 기본안/enum은 사용자 승인 후 고정한다. 상세 실행 계약이 기존의 일반 설명보다 우선하며 API wire 규격(docs/api)은 AI 모델링 개발 완료 후 작성하며, 작성 전까지 API 관련 서술은 논리 계약이다.
+
+
 ## 1. Data Overview
 
 자체 local data preprocessing에서 수집·파싱·정제한 OpenDART 데이터를 AI Repository의 입력 데이터로 활용한다.
@@ -13,7 +16,7 @@
 | 자체 local data preprocessing | 고객사 식별 데이터 | 확보 완료 |
 | 자체 local data preprocessing | 기업 마스터 데이터 | 확보 완료 |
 | 자체 local data preprocessing | 매핑 및 품질검증 데이터 | 확보 완료 |
-| OpenDART API | 기업별 연간 재무데이터 | 추가 수집 예정 |
+| OpenDART API | 기업별 연간 재무데이터 | 2019~2025 수집 완료(이전 실행 보고), 통합 미완료 |
 
 ## 2. Source Data Inventory
 
@@ -67,7 +70,7 @@
 
 23개의 원천 CSV를 보존하고, 통합 CSV 생성에 직접 활용하는 파일과 보조 및 검증 목적으로 활용하는 파일을 구분한다.
 
-### 3.1. 직접 활용 데이터 — 8개
+### 3.1. 직접 활용 데이터 — 10개
 
 | No. | 원천 CSV | Contracts | Corrections |
 |---:|---|:---:|:---:|
@@ -79,6 +82,8 @@
 | 6 | `contract_correction.csv` | — | O |
 | 7 | `contract_correction_links.csv` | — | O |
 | 8 | `contract_version_amount_checks.csv` | — | O |
+| 9 | `contract_correction_item.csv` | — | O (정정 원문 대조) |
+| 10 | `opendart_corp_codes.csv` | — | — (재무 기업명 JOIN) |
 
 ```mermaid
 flowchart TD
@@ -93,31 +98,29 @@ flowchart TD
     A[contract_version_amount_checks.csv] --> R
 ```
 
-### 3.2. 보조 및 검증 데이터 — 15개
+### 3.2. 보조 및 검증 데이터 — 13개
 
 | No. | 파일명 | 활용 목적 |
 |---:|---|---|
-| 1 | `opendart_corp_codes.csv` | 재무데이터 수집 대상 기업 확인 |
-| 2 | `contract_master.csv` | 최초공시 및 계약 식별 검증 |
-| 3 | `contract_correction_item.csv` | 정정항목 및 계약 총액 선정 검증 |
-| 4 | `buyer_code_candidates.csv` | 고객사 식별 검증 |
-| 5 | `buyer_merger_mapping.csv` | 기업 합병 관계 확인 |
-| 6 | `company_alias_mapping.csv` | 기업명 표준화 검증 |
-| 7 | `company_history_mapping.csv` | 기업명 변경 이력 확인 |
-| 8 | `company_similarity_applied.csv` | 유사 기업명 통합 검증 |
-| 9 | `contract_correction_candidates.csv` | 최초·정정공시 연결 검증 |
-| 10 | `company_similarity_mapping_audit.csv` | 기업명 매핑 품질검증 |
-| 11 | `contract_as_of_replay_audit.csv` | 시계열 데이터 누수 검증 |
-| 12 | `contract_final_validation_report.csv` | 계약 데이터 품질검증 |
-| 13 | `data_dictionary.csv` | 컬럼 및 자료형 확인 |
-| 14 | `final_quality_report.csv` | 전체 데이터 품질검증 |
-| 15 | `final_unresolved_issues.csv` | 미해결 데이터 예외 확인 |
+| 1 | `contract_master.csv` | 최초공시 및 계약 식별 검증 |
+| 2 | `buyer_code_candidates.csv` | 고객사 식별 검증 |
+| 3 | `buyer_merger_mapping.csv` | 기업 합병 관계 확인 |
+| 4 | `company_alias_mapping.csv` | 기업명 표준화 검증 |
+| 5 | `company_history_mapping.csv` | 기업명 변경 이력 확인 |
+| 6 | `company_similarity_applied.csv` | 유사 기업명 통합 검증 |
+| 7 | `contract_correction_candidates.csv` | 최초·정정공시 연결 검증 |
+| 8 | `company_similarity_mapping_audit.csv` | 기업명 매핑 품질검증 |
+| 9 | `contract_as_of_replay_audit.csv` | 시계열 데이터 누수 검증 |
+| 10 | `contract_final_validation_report.csv` | 계약 데이터 품질검증 |
+| 11 | `data_dictionary.csv` | 컬럼 및 자료형 확인 |
+| 12 | `final_quality_report.csv` | 전체 데이터 품질검증 |
+| 13 | `final_unresolved_issues.csv` | 미해결 데이터 예외 확인 |
 
-직접 활용 데이터는 8개(34.8%), 보조 및 검증 데이터는 15개(65.2%)이다. 직접 활용 여부는 현재 확정한 통합 CSV 컬럼 매핑을 기준으로 분류하며, 보조 데이터도 통합 전 검증 과정에서 참조할 수 있다.
+직접 활용 데이터는 10개(43.5%), 보조 및 검증 데이터는 13개(56.5%)이다. 계약·정정에 직접 활용하는 고유 파일은 9개이며 재무 기업 마스터 1개를 더한 수치다. 직접 활용 여부는 현재 확정한 통합 CSV 컬럼 매핑을 기준으로 분류하며, 보조 데이터도 통합 전 검증 과정에서 참조할 수 있다.
 
 ## 4. Additional Data Collection
 
-Feature 및 Target 생성을 위한 기업별 연간 재무데이터를 추가 수집한다.
+Feature 및 Target 생성을 위한 기업별 연간 재무데이터 수집 범위는 2019~2025년으로 고정한다. 기존 수집 결과를 활용한다.
 
 | 재무데이터 | 영문 컬럼명 | 활용 목적 |
 |---|---|---|
@@ -139,7 +142,7 @@ data/
 │   │   ├── tables/          # CSV 10개
 │   │   ├── mappings/        # CSV 6개
 │   │   └── quality/         # CSV 7개
-│   └── financials/          # 재무데이터 수집 예정
+│   └── financials/          # 재무 원천 JSON
 ├── interim/
 │   ├── integrated_contracts.csv
 │   ├── integrated_corrections.csv
@@ -169,7 +172,7 @@ data/
 | 8 | `validation.csv` | 16 | 생성 예정 |
 | 9 | `test.csv` | 16 | 생성 예정 |
 
-위 CSV는 실제 생성된 산출물이 아닌 설계된 산출물이며, 실제 생성 및 품질검증은 이후 수행한다. 재무데이터의 물리 자료형 및 계정 매핑은 수집 결과에 따라 검증한다.
+계약·정정 CSV는 사용자 보고 기준 생성 완료이고 나머지는 설계 산출물이다. 실제 파일의 재검증은 로드맵 STEP 8에서 수행한다. 재무데이터의 물리 자료형 및 계정 매핑은 수집 결과에 따라 검증한다.
 
 ## 7. Data Management Policy
 
@@ -202,14 +205,27 @@ Issue #5(로드맵 단계 4) 파일럿은 공급사 50개 × 7개 사업연도(3
 
 파일럿에서 R2 단독 양성이 0건이므로 R2가 양성 판정에 독립적으로 기여하는지는 전체 수집 후 재검증한다. 계정 확보율, 판정 가능률, Target 분포 및 R1/R2 중복도 함께 확인한다.
 
-표본 선정 기준과 실패 사유를 기록한 뒤 전체 수집 범위 약 13,300개 기업·연도 조합으로 확대한다. 필수 재무 값은 13,300개 조합에 5개 계정값이 모두 존재한다고 가정하면 이론상 66,500개다. 실제 확보량과 API 요청 수는 별도로 집계한다.
+파일럿 이후 전체 수집은 13,300개 기업·연도 조합으로 확대 완료되었다(기존 실행 보고). 필수 재무 값은 13,300개 조합에 5개 계정값이 모두 존재한다고 가정하면 이론상 66,500개다. 실제 확보량과 API 요청 수는 별도로 집계한다.
 
 로드맵 단계 5~8에서 통합 CSV 3개와 integration_quality.csv, correction_amount_audit.csv, financial_provenance.csv를 생성한다. 로드맵 단계 9~14에서 feature_quality.csv, target_provenance.csv 및 핵심 학습 CSV를 생성한다. 보조 보고서는 `reports/`에 저장하고 실행별 버전·설정·원천 해시를 기록한다. 실제 파일은 Git 추적에서 제외하고 명세·코드·비식별 테스트 fixture만 커밋한다.
 
 초기 학습 대상은 기준일까지 관측된 공급사 중 적격 기업·연도이다. 약 1,900개 × 5년 = 약 9,500행은 이론적 후보 상한이며 실제 라벨 확보율과 모집단 필터에 따라 감소한다. 고객사 전체 재무제표 수집 및 공급망 그래프는 이번 범위에 포함하지 않는다.
 
-재무제표 버전 보존과 OFS/CFS 선택을 구분한다. 확보한 원천 버전은 보존하고 Feature/Target 계산 시점에 해당 시점까지 공개된 버전 중 선택한다. 초기 학습은 12월 결산법인으로 제한한다(`target_spec.md` §11).
+현재 재무 원천은 수집 단계에서 OFS 우선(OFS 013일 때만 CFS)으로 선택된 기업·사업연도별 최신 보고서 1건이며 과거 버전(history)은 없다. 따라서 STEP 7은 수집 manifest 선택본만 통합하고, 과거 버전·공개일 근거가 승인된 수집으로 확보되면 버전을 보존하여 Feature/Target 시점에 공개된 버전을 선택하도록 확장한다. 초기 학습은 12월 결산법인으로 제한한다(`target_spec.md` §11).
 
 ## 9. 공시 수집 기간 확인
 
 기존 수집 계획 범위는 1999-01-01~2026-11-24이다. 실제 원천 CSV의 최소·최대 공개일 및 연도별 관측 건수는 미검증 상태이며, 계획 범위가 관측 완전성을 보장하지 않는다. 로드맵 단계 5~8에서 `disclosure_list.rcept_dt` 및 `contract_versions.public_date_confirmed`의 범위와 연도별 누락을 검증한다. 2020년 스냅샷의 X7·X8에는 최소 2017년 관측 이력이 필요하며, 이전에 시작한 장기계약도 확인한다. 이력이 불충분하면 관련 피처를 NULL 또는 부분 관측으로 기록한다.
+
+
+## 10. 재무 원천 스냅샷 및 실측 이력
+
+이전 실행 로그 기준(이번 MD 검토에서는 원천 실물 미제공): 1,900개 × 7년=13,300조합, SUCCESS 9,618, NO_DATA 3,682, ERROR 0, OFS 9,560, CFS 58. 원천 JSON 17,040개, 선택 계정행 1,404,623개로 보고되었다. FOUND는 매출 9,273, 영업이익 9,524, OCF 9,452, 유동자산 9,525, 유동부채 9,523; 5계정 확보 9,193건이라는 이전 보고는 STEP 7에서 재검증한다. 후보 확보 수와 최종 유효 금액·시점 적격 수는 다르다.
+
+- 원천 경로: `data/raw/financials/{corp_code}/{bsns_year}/11011_{fs_div}.json`; 최상위 request/collected_at/response, 실제 계정 배열 response.list.
+- `reports/financial_collection/full_collection.csv`를 현재 스냅샷 manifest로 사용한다. full_account_audit.csv, full_coverage.csv는 수집 비교 기준; pilot/smoke는 보존용.
+- history/의 실제 존재 및 중복 여부는 검사한다. 수집 캐시가 모든 과거 공시 버전을 보장하지 않으므로 과거 자료 존재를 추정하지 않는다.
+- NO_DATA와 미조회/ERROR는 별개 상태로 유지하며 가짜 재무행을 만들지 않는다.
+- 계약·정정 이전 실행 결과: 계약 65,747×26, 정정 29,508×11, 검증 금액쌍 4,546건(사용자 보고). STEP 8에서 해시 및 재로드 검증.
+- 결산월 및 공개일 근거 데이터는 학습 게이트이다. 기존 원천으로 확보 가능 여부부터 확인하고 부족하면 별도 승인된 수집/검증 작업으로 보완한다. STEP 7에서는 API 재호출 금지.
+- Local AI DB에는 통합 결과만이 아니라 buyer_identity, contract_correction_item, contract_correction_links, contract_version_amount_checks, 재무 원천 및 수집 manifest의 재현 필드를 보존한다. Backend RDS에는 기존 서비스 데이터와 평가 결과만 둔다. 물리 DB 및 인프라 배치는 후속 단계.

@@ -1,10 +1,13 @@
 # Data Mapping
 
+> 설계 기준선 v1.0 | 2026-12-07 | 구현 목표 및 검증 계약. 실측 완료 여부는 실행 보고서로 관리한다. 미확정 외부 의존성과 검증 실패는 차단 조건으로 취급한다. 산식·핵심 스키마는 원본 유지; 새 운영 기본안/enum은 사용자 승인 후 고정한다. 상세 실행 계약이 기존의 일반 설명보다 우선하며 API wire 규격(docs/api)은 AI 모델링 개발 완료 후 작성하며, 작성 전까지 API 관련 서술은 논리 계약이다.
+
+
 Chain-One-AI | 데이터 통합 명세
 
 ## 1. Data Integration Overview
 
-자체 local data preprocessing에서 확보한 정제 CSV 23개(Tables 10개, Mappings 6개, Quality 7개)를 입력 데이터로 보존한다. 계약 및 정정 통합에는 8개 원천 CSV를 직접 활용하며, 재무데이터는 OpenDART API를 통해 추가 수집한다.
+자체 local data preprocessing에서 확보한 정제 CSV 23개(Tables 10개, Mappings 6개, Quality 7개)를 입력 데이터로 보존한다. 계약·정정 통합에는 9개 고유 원천 CSV를 직접 활용하고 재무 기업명 JOIN에 기업 마스터 1개를 추가 활용한다. 재무 원천은 기존 OpenDART JSON 수집 결과를 사용한다.
 
 ```mermaid
 flowchart TD
@@ -20,7 +23,7 @@ flowchart TD
     I --> J[Feature and Target Engineering]
 ```
 
-계약·정정·재무 통합 CSV의 컬럼 구성은 확정된 설계이며, 재무데이터의 실제 API 계정 매핑과 물리 자료형은 수집 결과에 따라 검증한다. 실제 통합 CSV 생성 및 검증은 아직 수행하지 않았다.
+계약·정정·재무 통합 CSV의 컬럼 구성은 확정된 설계이며, 재무데이터의 실제 API 계정 매핑과 물리 자료형은 수집 결과에 따라 검증한다. 계약·정정 통합은 이전 실행 보고 기준 완료이며 재무 통합 이후는 구현 대상이다.
 
 ## 2. Integrated Contracts Mapping
 
@@ -86,7 +89,7 @@ flowchart TD
 
 1. `buyer_identity.csv`의 고객사 식별 상태를 확인한다.
 2. 미공개·설명형·식별 불가 및 단일 고객으로 확정할 수 없는 복수 고객사를 구분한다.
-3. 식별 가능한 고객사의 `buyer_name_canonical`을 집계용 식별키로 사용한다.
+3. `buyer_identity_status=name_identifiable`이고 `buyer_identity_name`이 존재하며 canonical 문자열이 유효할 때 `buyer_name_canonical`을 집계용 식별키로 사용한다. 시점별 사용은 feature_spec의 별도 검증을 적용한다.
 4. 식별 불가능한 경우 식별키를 NULL로 처리한다.
 5. 고객사 식별 실패만을 이유로 계약 행 전체를 삭제하지 않는다.
 
@@ -153,6 +156,7 @@ flowchart TD
 | contract_correction | contract_versions | rcept_no | LEFT JOIN | 1:1 (양측 PK 고유성 검증) |
 | contract_correction | contract_correction_links | rcept_no | LEFT JOIN | 1:1 |
 | contract_correction | contract_version_amount_checks | rcept_no | 대표 항목 선정 후 LEFT JOIN | 1:N → 1:0..1 |
+| contract_version_amount_checks | contract_correction_item | rcept_no + item_seq | 원문 대조 JOIN | N:1 (복합키 고유성 검증) |
 
 ### 3.3. 정정금액 대표 항목 선정
 
@@ -299,7 +303,7 @@ flowchart LR
 | 6 | JOIN 행 증식 | 0건 |
 | 7 | 기업코드 | 앞자리 0 보존 |
 | 8 | 금액 변환 | 소수점 및 원천 금액 보존 |
-| 9 | 결측값 표준화 | `__DART_NULL__` 잔존 0건 |
+| 9 | 결측값 표준화 | 로드 후 실제 문자열 `__DART_NULL__` 잔존 0건 (CSV 저장 시 NULL 토큰 허용) |
 | 10 | 계약 연결 | 최초공시 및 직전공시 참조 검증 |
 | 11 | 정정금액 | 공시별 대표 계약 총액 선정 |
 | 12 | 고객사 JSON | 유효한 JSON 형식 |
@@ -307,7 +311,7 @@ flowchart LR
 | 14 | CSV 재로드 | 저장 후 정상 로드 |
 | 15 | 원천 데이터 보존 | 원천 CSV 수정 및 삭제 없음 |
 
-검증 실패 및 처리 불가능한 데이터는 별도 품질검증 결과에 기록한다. 위 수치는 목표 기준이며 실제 검증 결과가 아니다.
+검증 실패 및 처리 불가능한 데이터는 별도 품질검증 결과에 기록한다. 위 기준은 검수 계약이다. 기존 실행 수치는 data_inventory를 참조하고 새 실행에서 재검증한다.
 
 ## 8. 구현 파일 구성
 
@@ -328,7 +332,8 @@ Chain-One-AI/
 ├── tests/
 │   ├── test_contract_integration.py
 │   ├── test_correction_integration.py
-│   └── test_validation.py
+│   ├── test_financial_collection.py
+│   └── test_financial_integration.py   # 신규 예정
 └── data/
     └── interim/
         ├── integrated_contracts.csv
@@ -336,7 +341,7 @@ Chain-One-AI/
         └── integrated_financials.csv
 ```
 
-위 파일 구성은 구현 예정 구조이다. 현재 문서 작성 단계에서는 Python 코드와 통합 CSV를 생성하지 않는다.
+기존 계약·정정 모듈을 유지하고 재무 통합 및 테스트를 추가한다. 문서 작성은 코드 구현 완료를 의미하지 않는다.
 
 관련 문서: [Architecture](architecture.md), [Data Inventory](data_inventory.md), [Data Dictionary](data_dictionary.md).
 
@@ -346,11 +351,33 @@ Chain-One-AI/
 - 최초공시 미연결 정정공시를 독립 계약으로 생성하지 않는다. 과거 시점 연결·고객명 매핑에 미래 근거가 포함되면 당시 근거로 복원하거나 해당 피처 집계를 보류한다.
 - 고객 식별키의 동명이인 충돌을 검증한다. 관계 JSON의 실제 계약상대방 여부와 금액 귀속 근거를 확인하며, 관계 정보 없음은 `[]`, 추출 실패·불명확은 NULL로 구분한다.
 - `reports/integration_quality.csv` 및 `reports/correction_amount_audit.csv`에 원천 파일·키, 대표 정정항목 선정 근거, 단위, 원천 상태, 채택 여부, 제외 사유를 기록한다. 정정 전후 후보는 검증된 원화 총액만 출력하며 비금액 정정과 판정 불가를 구별한다. 두 link_status는 원천별 의미를 대조하며 문자열 동일성만으로 연결을 확정하지 않는다.
-- 재무 데이터는 복합키별 원천 버전을 보존하고, OFS/CFS 선택은 Feature 또는 Target의 관측 시점에 수행한다. 수집 실패를 미존재로 간주하지 않는다. 계정 ID·명칭·통화·단위·회계기간·공개일·버전 근거는 `reports/financial_provenance.csv`에 보존한다.
+- 재무 데이터는 수집 manifest가 선택한 fs_div(OFS 우선, OFS 013일 때만 CFS)의 최신본을 복합키별로 보존한다. 추가 버전이 확보되기 전에는 관측 시점별 버전 재선택을 수행하지 않는다. 수집 실패를 미존재로 간주하지 않는다. 계정 ID·명칭·통화·단위·회계기간·공개일·버전 근거는 `reports/financial_provenance.csv`에 보존한다.
 - 통합 CSV 행 수는 원천 기준 예상치이며 제외 및 오류 발생 시 차이를 보고한다. 실패한 검증은 은폐하지 않는다. 시점별 Feature·Target 정책은 각 spec의 최신 추가 절을 따른다.
 
-재무제표 버전 보존과 OFS/CFS 선택을 구분한다. 확보한 원천 버전은 보존하고 Feature/Target 계산 시점에 해당 시점까지 공개된 버전 중 선택한다. 초기 학습은 12월 결산법인으로 제한한다(`target_spec.md` §11).
+현재 재무 원천은 수집 단계에서 OFS 우선(OFS 013일 때만 CFS)으로 선택된 기업·사업연도별 최신 보고서 1건이며 과거 버전(history)은 없다. 따라서 STEP 7은 수집 manifest 선택본만 통합하고, 과거 버전·공개일 근거가 승인된 수집으로 확보되면 버전을 보존하여 Feature/Target 시점에 공개된 버전을 선택하도록 확장한다. 초기 학습은 12월 결산법인으로 제한한다(`target_spec.md` §11).
 
 ## 10. As-of 검증 체크리스트
 
 로드맵 단계 5~8에서 각 기준일에 공개된 원천만 남겨 연결과 고객 식별을 재구성하고 전체기간 매핑을 단순 필터한 결과와 비교한다. 차이가 있는 계약은 근거를 기록하고 당시 상태가 확인되지 않으면 보류한다. 기존 replay audit 4행은 전체 검증을 대신하지 않는다. 미래 정정·합병·별칭을 추가해도 과거 Feature가 변하지 않는 회귀 테스트를 작성한다. 재무 버전은 원본과 정정본의 접수번호·공개일을 대조한다. 공개 시각은 미검증이므로 초기에는 날짜 단위 연말 종료 시점만 지원한다.
+
+
+## 11. STEP 7 재무 통합 실행 계약
+
+1. `full_collection.csv`의 (corp_code, bsns_year) 유일성, 전체 기업×연도 집합, 상태, fs_div, account_count, receipt_numbers(JSON 배열)를 검증한다. SUCCESS에 기록된 현재 파일만 기본 입력으로 선택한다. NO_DATA는 OFS/CFS 013 근거를 검증하며 ERROR/미조회와 구별한다.
+2. 경로·request·계정별 corp_code/bsns_year/reprt_code 및 response.status=000, 배열 행 수/접수번호 집합을 manifest와 대조한다. 불일치는 FAIL 및 산출물 게시 차단. 서로 다른 접수번호가 섞이면 버전별 분리 후 각 계정 독립 판정; 서로 다른 사업연도의 동일 접수번호는 보류 근거를 기록한다.
+3. 기업 마스터를 corp_code로 N:1 JOIN; PK 중복 금지, 미매칭은 별도 품질기록 및 적격 판단. 현재 기업명은 모델 피처가 아니다.
+4. 기존 financial_audit.py의 ACCOUNT_RULES/find_account_candidates를 재사용하고 실제 규칙과 후보 분포를 STEP 7 사전검증에서 고정한다. 기본 표준 ID: ifrs-full_Revenue(IS/CIS), dart_OperatingIncomeLoss(IS/CIS), ifrs-full_CashFlowsFromUsedInOperatingActivities(CF), ifrs-full_CurrentAssets(BS), ifrs-full_CurrentLiabilities(BS). 실제 기존 규칙의 추가 허용 ID/정확 계정명도 검증된 경우 유지한다. 이름 substring만으로 하위 계정을 합산하지 않는다.
+5. 동일 버전·범위 내 총액 계정, account_detail, ID/명칭의 의미, KRW 및 thstrm_amount를 검사한다. 전기/전전기/누적 값 대체 금지. Decimal finite 검증, 실제 0과 음수 보존(유동자산/부채 음수는 검증 보류). 동일 의미·금액만 중복 제거; 의미/금액 충돌은 NULL. 표준 ID와 이름이 충돌하거나 미확정 경쟁 후보가 있으면 임의 선택 금지. 계정 단위 감사 상태(`financial_account_audit.csv`의 `selection_status`)는 SELECTED/DEDUPLICATED/CONFLICT/NOT_FOUND/MISSING_AMOUNT/INVALID_AMOUNT/CURRENCY_REVIEW로 기록한다(제안 enum). 통합 CSV의 행 단위 `financial_data_status`는 data_dictionary §11의 enum(COMPLETE/PARTIAL/UNUSABLE/FISCAL_YEAR_MISMATCH/UNIT_ANOMALY_REVIEW)을 따른다.
+6. 수집된 current JSON과 history를 구별한다. 기본 산출물은 manifest 선택본; 실제 history가 있으면 키·계정·공개일 근거를 검토하고 승인된 버전만 추가한다. 동일 복합키·값 동일은 중복 제거, 동일 키 값 충돌은 보류. 현재 스냅샷 행 수 목표는 9,618 성공 조합에 대응하나 고유 접수번호 분포 및 오류에 따라 실제 행 수가 달라질 수 있다.
+7. rcept_no 앞 8자리는 접수일 후보. 해당 버전의 사업보고서/정정 공개일 및 회계기간을 독립 근거로 검증하고, 검증 전 financial_public_date=NULL. collected_at은 수집 시각이며 공개일이 아니다. 공개일과 결산월 누락은 계정 금액 통합 자체를 막지 않지만 학습/추론 적격성을 차단한다.
+8. 저장 전 PK/스키마/금액/날짜/통화 검증, 임시 파일 저장 및 재로드 일치 확인 후 atomic replace. 기존 계약·정정 CSV 및 원천은 해시 동일 유지. 오류 시 성공 보고 금지. `reports/financial_account_audit.csv`, `financial_provenance.csv`, `financial_integration/{financial_quality,null_report,status_distribution,receipt_date_review}.csv`, 공유 integration_quality.csv를 생성한다. 기존 단계 보고서를 삭제하지 않는다.
+
+### 11.1 설정 및 테스트
+
+`config/data.yaml`에 raw_financials, financial_collection 경로 및 financials 섹션(기간 2019~2025, reprt_code 11011, expected_success=9618, expected_columns=13, null_token, output)을 추가한다. 실제 config 키는 기존 구조와 맞추고 테스트에서 고정한다. `financial_integration.py`는 데이터 로드/후보 선정/통합/검증을 분리하고 `data_pipeline.py --stage financials`는 실행·출력·품질 보고만 담당한다. 수집 코드는 변경하지 않는다. 테스트는 manifest 불일치, OFS 우선/013 fallback, 복수 접수번호, 중복/충돌, 외화, 0/음수/결측, Decimal 정밀도, 공개일 미확정, 기업코드 앞자리 0, 13열 재로드를 포함한다.
+
+## 12. 정정 및 시점 복원 검수
+
+정정 재검증의 기준은 이미 구현된 correction_integration.py이다. 원문 키(rcept_no,item_seq), before_vs_previous_status, before_vs_direct_target_status, after_vs_current_status 및 단위·이상 플래그를 보존한다. `provisional_numeric_match`를 확정 match로 간주하지 않는다. 후보 상태 13,969건 및 공시 대표 선택 4,546건(이전 보고 기준)을 독립적으로 대조한다. 실제 일치하지 않으면 원인을 보고하고 기존 판정 로직을 임의 변경하지 않는다. 후보가 선택됐더라도 과거 시점 근거와 동일 이벤트 재공시 여부는 Feature 단계에서 추가 검사한다.
+
+STEP 8에서 과거 연결/고객 식별의 증거 시점, 실제 공시 수집 범위, 결산월 및 재무 공개일 근거를 검증한다. 현재 전체기간 매핑을 날짜만 필터링하여 과거 상태로 간주하지 않는다. 근거 부족 범위는 명시적 보류 처리하고 엄격한 평가에서는 제외/NULL로 처리한다.
