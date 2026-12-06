@@ -40,6 +40,19 @@ BUYER_TIME_CLASSES = (
 )
 
 
+# STEP 8-8 확정 정책 분류(정정 금액 미확정, 공개 체인 미충족 제외)
+UNDETERMINED_AMOUNT = {"NO_AMOUNT_CANDIDATE", "AMOUNT_UNDETERMINED", "AMOUNT_INVALID"}
+CHAIN_EXCLUDED = {"EXCLUDED_ROOT_NOT_PUBLIC", "EXCLUDED_PREVIOUS_NOT_PUBLIC"}
+
+
+def customer_reason(restricted: int, unidentified: int) -> str | None:
+    """고객 정보 불확실성(시점 근거 부족·식별 불가)을 실제 고객 부재와 구분한다."""
+
+    parts = (["CUSTOMER_TIME_UNCERTAIN"] if restricted else []) + (
+        ["CUSTOMER_NOT_IDENTIFIABLE"] if unidentified else [])
+    return "|".join(parts) or None
+
+
 def to_decimal(value) -> Decimal | None:
 
     if value is None or (isinstance(value, float) and pd.isna(value)) or value is pd.NA:
