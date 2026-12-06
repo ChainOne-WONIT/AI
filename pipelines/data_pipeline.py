@@ -13,6 +13,14 @@ from chainone.preprocessing.correction_integration import (
     integrate_corrections,
     validate_integrated_corrections,
 )
+from chainone.preprocessing.financial_integration import (
+    OUTPUT_COLUMNS as FINANCIAL_COLUMNS,
+)
+from chainone.preprocessing.financial_integration import (
+    SELECTION_STATUSES,
+    integrate_financials,
+    validate_integrated_financials,
+)
 from chainone.preprocessing.loader import (
     load_config,
     load_csv,
@@ -585,6 +593,141 @@ def run_corrections(config: dict) -> None:
     print(f"Output: {output_path}")
     print(f"Reports: {correction_report_dir}")
 
+def run_financials(config: dict) -> None:
+
+    paths = config["paths"]
+    settings = config["financials"]
+    null_token = settings["null_token"]
+
+    print("=== Financial Integration ===")
+
+    result = integrate_financials(config)
+
+    financials = result["integrated"]
+    quality = result["quality"]
+
+    output_path = Path(paths["interim"]) / settings["output"]
+    report_dir = Path(paths["reports"])
+    financial_report_dir = report_dir / "financial_integration"
+
+    # 통합 CSV 저장 후 재로드 검증
+    save_csv_atomic(financials, output_path, null_token)
+
+    reloaded = load_csv(output_path, null_token=null_token)
+
+    validate_integrated_financials(reloaded, settings["expected_success"])
+
+    if len(reloaded.columns) != settings["expected_columns"]:
+        raise ValueError("integrated_financials: unexpected column count")
+
+    pd.testing.assert_frame_equal(
+        financials.astype("string"),
+        reloaded.astype("string"),
+    )
+
+    quality = pd.concat(
+        [
+            quality,
+            pd.DataFrame([{
+                "stage": "financials",
+                "metric": "csv_roundtrip_validation",
+                "value": "PASS",
+            }]),
+        ],
+        ignore_index=True,
+    )
+
+    save_csv_atomic(
+        result["account_audit"],
+        report_dir / "financial_account_audit.csv",
+        null_token,
+    )
+
+    save_csv_atomic(
+        result["provenance"],
+        report_dir / "financial_provenance.csv",
+        null_token,
+    )
+
+    save_csv_atomic(
+        result["receipt_review"],
+        financial_report_dir / "receipt_date_review.csv",
+        null_token,
+    )
+
+    null_report = pd.DataFrame({
+        "column": financials.columns,
+        "null_count": financials.isna().sum().values,
+        "null_rate": financials.isna().mean().values,
+        "non_null_count": financials.notna().sum().values,
+    })
+
+    save_csv_atomic(
+        null_report,
+        financial_report_dir / "null_report.csv",
+        null_token,
+    )
+
+    status_rows = []
+
+    for value, count in (
+        financials["financial_data_status"].value_counts().sort_index().items()
+    ):
+        status_rows.append({
+            "column": "financial_data_status",
+            "account": "__ROW__",
+            "status": value,
+            "count": int(count),
+        })
+
+    audit = result["account_audit"]
+
+    for column in FINANCIAL_COLUMNS[6:11]:
+
+        counts = audit.loc[
+            audit["feature_account"] == column, "selection_status"
+        ].value_counts()
+
+        for status in SELECTION_STATUSES:
+            status_rows.append({
+                "column": "selection_status",
+                "account": column,
+                "status": status,
+                "count": int(counts.get(status, 0)),
+            })
+
+    save_csv_atomic(
+        pd.DataFrame(status_rows),
+        financial_report_dir / "status_distribution.csv",
+        null_token,
+    )
+
+    save_csv_atomic(
+        quality,
+        financial_report_dir / "financial_quality.csv",
+        null_token,
+    )
+
+    save_quality_report(
+        quality,
+        report_dir / "integration_quality.csv",
+    )
+
+    print("\n=== Integration Summary ===")
+    print(f"Rows: {len(financials):,}")
+    print(f"Columns: {len(financials.columns)}")
+
+    print("\n=== Financial Data Status ===")
+    print(financials["financial_data_status"].value_counts().to_string())
+
+    print("\n=== Quality Report ===")
+    print(quality.to_string(index=False))
+
+    print("\nCSV Roundtrip Validation: PASS")
+    print(f"Output: {output_path}")
+    print(f"Reports: {financial_report_dir}")
+
+
 def main():
 
     parser = argparse.ArgumentParser()
@@ -595,6 +738,7 @@ def main():
         choices=[
             "contracts",
             "corrections",
+            "financials",
         ],
     )
 
@@ -609,6 +753,10 @@ def main():
     elif args.stage == "corrections":
 
         run_corrections(config)
+
+    elif args.stage == "financials":
+
+        run_financials(config)
 
 
 if __name__ == "__main__":

@@ -6,6 +6,9 @@ paths:
   interim: "data/interim"
   reports: "reports"
 
+  raw_financials: "data/raw/financials"
+  financial_collection: "reports/financial_collection"
+
 contracts:
   expected_rows: 65747
   expected_columns: 26
@@ -33,3 +36,27 @@ corrections:
 
   null_token: "__DART_NULL__"
   output: "integrated_corrections.csv"
+
+financials:
+  start_year: 2019
+  end_year: 2025
+  reprt_code: "11011"
+
+  fs_div_priority:
+    - OFS
+    - CFS
+
+  expected_success: 9618
+  expected_columns: 13
+
+  sources:
+    manifest: "full_collection.csv"
+    corp_master: "opendart_corp_codes.csv"
+    suppliers: "contract_versions.csv"
+
+  unit_anomaly:
+    ratio_threshold: 300
+    min_accounts: 2
+
+  null_token: "__DART_NULL__"
+  output: "integrated_financials.csv"
