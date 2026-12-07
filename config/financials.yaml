@@ -1,0 +1,64 @@
+opendart:
+  base_url: "https://opendart.fss.or.kr/api"
+  endpoint: "fnlttSinglAcntAll.json"
+  endpoints:
+    company: "company.json"
+    list: "list.json"
+    xbrl: "fnlttXbrl.xml"
+
+  api_key_env: "OPENDART_API_KEY"
+
+  timeout: 30
+  max_retries: 3
+  retry_delay: 2
+  request_interval: 0.3
+
+collection:
+  start_year: 2019
+  end_year: 2025
+  reprt_code: "11011"
+
+  fs_div_priority:
+    - OFS
+    - CFS
+
+  smoke_test_size: 5
+  pilot_size: 50
+  random_seed: 42
+
+paths:
+  supplier_source: "data/raw/opendart/tables/contract_versions.csv"
+
+  raw_financials: "data/raw/financials"
+  reports: "reports"
+  logs: "logs"
+
+  raw_company: "data/raw/opendart/company"
+
+company_collection:
+  pilot_max_size: 10
+  report_dir: "company_collection"
+
+periodic_filings:
+  raw_dir: "data/raw/opendart/periodic_filings"
+  report_dir: "periodic_filings"
+  bgn_de: "20190101"
+  end_de: "20261207"
+  pblntf_ty: "A"
+  pblntf_detail_ty: "A001"
+  last_reprt_at: "N"
+  page_count: 100
+  pilot_max_size: 10
+  restoration:
+    # feature_spec §10/§11: 스냅샷 t-12-31, X3 최대 경과 2년
+    feature_base_years: [2019, 2020, 2021, 2022, 2023, 2024, 2025]
+    feature_max_age: 2
+    # target_spec §11: 학습 cutoff 2022-12-31, 검증 동결·최종 학습 2024-12-31, Test 동결 제안 2026-12-06
+    label_cutoffs: ["20221231", "20241231", "20261206"]
+
+xbrl_restoration:
+  raw_dir: "data/raw/opendart/xbrl"
+  report_dir: "xbrl_restoration"
+  versions_path: "data/interim/restored_financial_versions.csv"
+  reprt_code: "11011"
+  pilot_max_size: 10

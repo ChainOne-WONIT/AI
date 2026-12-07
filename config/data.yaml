@@ -1,0 +1,120 @@
+paths:
+  opendart_tables: "data/raw/opendart/tables"
+  opendart_mappings: "data/raw/opendart/mappings"
+  opendart_quality: "data/raw/opendart/quality"
+
+  interim: "data/interim"
+  reports: "reports"
+
+  raw_financials: "data/raw/financials"
+  financial_collection: "reports/financial_collection"
+
+contracts:
+  expected_rows: 65747
+  expected_columns: 26
+
+  sources:
+    versions: "contract_versions.csv"
+    disclosures: "disclosure_list.csv"
+    text: "contract_text.csv"
+    buyer_identity: "buyer_identity.csv"
+    buyer_mapping: "contract_buyer_mapping.csv"
+
+  null_token: "__DART_NULL__"
+  output: "integrated_contracts.csv"
+
+corrections:
+  expected_rows: 29508
+  expected_columns: 11
+
+  sources:
+    corrections: "contract_correction.csv"
+    versions: "contract_versions.csv"
+    links: "contract_correction_links.csv"
+    amount_checks: "contract_version_amount_checks.csv"
+    correction_items: "contract_correction_item.csv"
+
+  null_token: "__DART_NULL__"
+  output: "integrated_corrections.csv"
+
+financials:
+  start_year: 2019
+  end_year: 2025
+  reprt_code: "11011"
+
+  fs_div_priority:
+    - OFS
+    - CFS
+
+  expected_success: 9618
+  expected_columns: 13
+
+  sources:
+    manifest: "full_collection.csv"
+    corp_master: "opendart_corp_codes.csv"
+    suppliers: "contract_versions.csv"
+
+  unit_anomaly:
+    ratio_threshold: 300
+    min_accounts: 2
+
+  null_token: "__DART_NULL__"
+  output: "integrated_financials.csv"
+
+eligibility:
+  # STEP 8-5~8-7 시점 검증 및 학습 적격성 (Feature 값·라벨 파일은 생성하지 않음)
+  feature_base_years: [2020, 2021, 2022, 2023, 2024]
+  x3_max_age: 2
+
+  # STEP 8-8 확정 정책(코드에서 검증, 다른 값은 거부)
+  # - 미래·미확정 고객 매핑 차단: 공시 당시 표기 근거(POINT_IN_TIME_USABLE)만 사용
+  # - 미연결 정정 제외(불완전성 기록), 금액 후보 없는 정정은 금액 변경 미확정
+  buyer_time_classes_usable: ["POINT_IN_TIME_USABLE"]
+  include_unlinked_corrections: false
+
+  # target_spec §12·§13.6 시계열 계획
+  target_runs:
+    - {name: "val_train", base_years: [2020], label_cutoff_date: "2022-12-31"}
+    - {name: "validation", base_years: [2022], label_cutoff_date: "2024-12-31"}
+    - {name: "final_train", base_years: [2020, 2021, 2022], label_cutoff_date: "2024-12-31"}
+    - {name: "test", base_years: [2024], label_cutoff_date: "2026-12-06"}  # Test 동결일 확정
+
+  # 분할 시점 정합성 검증 쌍 [학습 실행, 평가 실행]
+  split_pairs:
+    - ["val_train", "validation"]
+    - ["final_train", "test"]
+
+  sources:
+    receipt_quality: "reports/correction_integration/receipt_amount_quality.csv"
+    buyer_identity: "data/raw/opendart/tables/buyer_identity.csv"
+    rename_mappings:
+      - ["data/raw/opendart/mappings/company_history_mapping.csv", "new_name"]
+      - ["data/raw/opendart/mappings/buyer_merger_mapping.csv", "successor_name"]
+    financial_links: "reports/periodic_filings/full_financial_links.csv"
+    filings: "reports/periodic_filings/full_filings.csv"
+    resolution: "reports/xbrl_restoration/full_asof_resolution.csv"
+    restored_versions: "data/interim/restored_financial_versions.csv"
+
+  report_dir: "eligibility"
+  null_token: "__DART_NULL__"
+
+features:
+  # STEP 9~12 Feature Snapshot (시점·정책 설정은 eligibility 섹션 재사용)
+  output: "data/features/feature_snapshot.csv"
+  quality_output: "feature_quality.csv"
+  report_dir: "features"
+  null_token: "__DART_NULL__"
+
+training:
+  # STEP 13~15 실행별 Target·학습 데이터(label_cutoff별 분리 저장, eligibility.target_runs 재사용)
+  output_dir: "data/processed/splits"
+  report_dir: "targets"
+  eda_dir: "eda"
+  manifest: "split_manifest.csv"
+  eda_primary_run: "final_train"   # 개발 데이터 EDA(Test 제외)
+  null_token: "__DART_NULL__"
+  splits:
+    - {run: "val_train", fold_id: "DEV_2022", split_role: "train", training_cutoff_date: "2022-12-31"}
+    - {run: "validation", fold_id: "DEV_2022", split_role: "validation", training_cutoff_date: "2022-12-31"}
+    - {run: "final_train", fold_id: "FINAL_2024", split_role: "train", training_cutoff_date: "2024-12-31"}
+    - {run: "test", fold_id: "FINAL_2024", split_role: "test", training_cutoff_date: "2024-12-31"}

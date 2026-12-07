@@ -1,0 +1,58 @@
+# ==============================
+# Project Metadata
+# ==============================
+[project]
+name = "chainone-ai"
+version = "0.1.0"
+description = "체인원 AI: 공시 기반 기업여신 위험도 예측"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+
+# 개발 과정에서 피요한 라이브러리 추가 
+dependencies = [
+    "httpx",
+    "python-dotenv",
+    "pandas",
+    "pyyaml",
+    # STEP 16~20 모델링 (architecture.md §7 기술 스택, 검증 버전)
+    "lightgbm>=4.7,<5",
+    "scikit-learn>=1.9,<2",
+    "shap>=0.51,<0.52",
+    "matplotlib>=3.11,<4",
+]
+
+# ==============================
+# Optional Dependencies
+# ==============================
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+# ==============================
+# Build System
+# ==============================
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+# ==============================
+# Package Structure
+# ==============================
+[tool.hatch.build.targets.wheel]
+packages = ["src/chainone"]
+
+# ==============================
+# Code Quality
+# ==============================
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+
+# ==============================
+# Testing
+# ==============================
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
